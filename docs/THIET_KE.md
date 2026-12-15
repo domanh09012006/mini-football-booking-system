@@ -1,0 +1,156 @@
+# Thiết kế nền tảng: Hệ thống đặt sân bóng mini
+
+## 1. Kiến trúc tổng thể
+
+```mermaid
+flowchart LR
+  K[Khách\ntrình duyệt điện thoại] -->|HTTPS| FE
+  C[Chủ sân\ntrình duyệt] -->|HTTPS| FE
+  FE[React SPA\nnginx] -->|REST JSON| BE[Spring Boot\nmodular monolith]
+  BE -->|JDBC| DB[(PostgreSQL 16)]
+  BE -->|HTTPS, chỉ khi bật AI| AI[Claude API]
+```
+
+- **Modular monolith**: một backend, chia package theo nghiệp vụ. Không dùng microservice (quá nặng cho 80 giờ).
+- **Stateless**: xác thực bằng JWT, không giữ session; dễ chạy bằng Docker.
+- **Database là nơi chặn trùng sân cuối cùng** (exclusion constraint), code chỉ kiểm tra sớm để báo lỗi thân thiện.
+- **AI chỉ trích xuất ý định**; khung giờ trống và giá luôn do code và database tính.
+
+## 2. Cấu trúc repo
+
+```
+mini-football-booking-system/
+├── backend/
+│   ├── src/main/java/com/example/minifootballbookingsystem/
+│   │   ├── auth/        # đăng ký, đăng nhập, JWT, SecurityConfig
+│   │   ├── venue/       # cụm sân, slug, chính sách (hủy, đặt trước)
+│   │   ├── pitch/       # sân, giờ mở cửa, closures
+│   │   ├── pricing/     # price_rules, PriceCalculator (hàm thuần)
+│   │   ├── booking/     # SlotCalculator (hàm thuần), BookingService, series
+│   │   ├── ai/          # IntentParser (interface), ClaudeIntentParser, validate
+│   │   └── common/      # ProblemDetail handler, rate limit, Clock, utils
+│   ├── src/main/resources/{application.yml, db/migration/}
+│   └── src/test/java/com/example/minifootballbookingsystem/  # unit + Testcontainers
+├── frontend/            # React + Vite + TS (src/{pages/, components/, api/, hooks/, types/, utils/})
+├── docs/                # THIET_KE.md, DESIGN.md, screens.md
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── .gitattributes
+└── README.md
+```
+
+Mỗi package gồm: `Controller` → `Service` → `Repository` + `dto/` + `entity/`. Controller không chứa nghiệp vụ.
+
+## 3. Mô hình dữ liệu
+
+```mermaid
+erDiagram
+  users ||--o{ venues : owns
+  venues ||--o{ pitches : has
+  venues ||--o{ opening_hours : has
+  venues ||--o{ price_rules : has
+  pitches ||--o{ closures : has
+  venues ||--o{ bookings : has
+  pitches ||--o{ bookings : booked
+  booking_series ||--o{ bookings : groups
+```
+
+Chi tiết trong `V1__init.sql` (đã chạy thử trên PostgreSQL 16). Các quyết định chính:
+
+| Quyết định | Lý do |
+|---|---|
+| Lưu `start_at`, `end_at` kiểu `TIMESTAMPTZ` (UTC) | Tránh lỗi múi giờ; hiển thị theo `venues.timezone` |
+| `opening_hours`, `price_rules` lưu `TIME` theo giờ địa phương của cụm sân | "Mở cửa 6:00" luôn là 6:00 giờ Việt Nam |
+| `close_time` cho phép `24:00` | Sân đá đến nửa đêm |
+| Exclusion constraint theo `pitch_id` + `tstzrange`, bỏ qua booking `CANCELLED` | Chặn trùng giờ kể cả khi 2 request song song; hủy xong đặt lại được |
+| Đặt sát nhau (19:30 kết thúc, 19:30 bắt đầu) hợp lệ | `tstzrange` mặc định nửa mở `[start, end)` |
+| Tiền lưu `INT` đồng | Không dùng số thực cho tiền |
+| `cancel_token` ngẫu nhiên, `UNIQUE` | Khách hủy không cần tài khoản |
+| `seen_by_owner` | Chủ sân thấy lượt đặt mới (thay cho thông báo ngoài) |
+| `source`: ONLINE / PHONE / AI | Thống kê nguồn đặt |
+| Lịch cố định = nhiều booking cùng `series_id` | Mỗi buổi vẫn chịu constraint |
+
+Chưa làm ở V1 (có chủ đích): sân ghép cha-con, đặt cọc, tài khoản khách.
+
+## 4. Thiết kế API
+
+Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, lỗi theo chuẩn RFC 7807 (`ProblemDetail`).
+
+**Công khai (không cần đăng nhập)**
+
+| Method | Đường dẫn | Mục đích |
+|---|---|---|
+| GET | `/api/public/venues/{slug}` | Thông tin cụm sân, các sân, chính sách, bảng giá |
+| GET | `/api/public/venues/{slug}/availability?date=&durationMin=&pitchType=` | Giờ trống kèm giá theo từng sân |
+| POST | `/api/public/venues/{slug}/bookings` | Đặt sân (tên, SĐT, tên đội, sân, giờ, thời lượng) |
+| GET | `/api/public/bookings/{cancelToken}` | Xem lượt đặt |
+| POST | `/api/public/bookings/{cancelToken}/cancel` | Hủy (kiểm tra hạn hủy) |
+| POST | `/api/public/venues/{slug}/ai/suggest` | Câu tự nhiên → gợi ý giờ |
+
+**Chủ sân (JWT, role OWNER)**
+
+| Method | Đường dẫn | Mục đích |
+|---|---|---|
+| POST | `/api/auth/register`, `/api/auth/login` | Tài khoản |
+| GET/POST/PUT | `/api/owner/venues` | Cụm sân của tôi |
+| CRUD | `/api/owner/venues/{id}/pitches` | Sân |
+| PUT | `/api/owner/venues/{id}/opening-hours` | Giờ mở cửa (cả tuần) |
+| CRUD | `/api/owner/venues/{id}/price-rules` | Bảng giá |
+| CRUD | `/api/owner/pitches/{id}/closures` | Bảo trì, đóng sân |
+| GET | `/api/owner/venues/{id}/bookings?date=` | Dữ liệu cho lưới lịch |
+| POST | `/api/owner/venues/{id}/bookings` | Tạo lịch thủ công (source = PHONE) |
+| POST | `/api/owner/venues/{id}/booking-series` | Lịch cố định N tuần |
+| PATCH | `/api/owner/bookings/{id}/status` | Hủy, đã đá, bùng sân |
+| POST | `/api/owner/bookings/{id}/seen` | Đánh dấu đã xem |
+
+Mã lỗi: `400` dữ liệu sai, `401` chưa đăng nhập, `403` không phải chủ cụm sân, `404` không tìm thấy, `409` trùng giờ, `429` vượt rate limit.
+
+## 5. Luồng chính: tạo booking
+
+1. Tìm venue theo slug; sân phải `active` và thuộc venue.
+2. Kiểm tra: nằm trong giờ mở cửa, không đè closure, thỏa đặt trước tối thiểu/tối đa, thời lượng hợp lệ (bội của `slot_step_min`).
+3. Kiểm tra giới hạn lượt chờ của SĐT (`max_pending_per_phone`).
+4. `PriceCalculator` tính giá, chia lượt đặt theo từng đoạn rơi vào rule giá nào.
+5. `INSERT` booking trong một transaction. Nếu vi phạm `no_overlapping_bookings` → trả `409` "Khung giờ vừa có người đặt, vui lòng chọn giờ khác".
+6. Trả về mã `cancel_token` và tóm tắt lượt đặt.
+
+Tính giờ trống (`SlotCalculator`) là **hàm thuần**: đầu vào là khoảng mở cửa của ngày, danh sách khoảng bận (booking + closure), thời lượng, bước, thời điểm sớm nhất; đầu ra là danh sách giờ bắt đầu hợp lệ. Nhờ không đụng database nên test được mọi trường hợp biên.
+
+## 6. Thiết kế module AI
+
+```
+Câu của khách ─► IntentParser (Claude API) ─► JSON { date, startFrom, startTo, durationMin, pitchType }
+                        │ validate schema, giá trị hợp lệ, ngày không ở quá khứ
+                        ▼
+                 SlotCalculator + PriceCalculator ─► danh sách gợi ý (có giá)
+```
+
+- `IntentParser` là interface; bản thật gọi Claude API, bản test là stub trả JSON cố định, nên test không tốn tiền.
+- Prompt yêu cầu chỉ trả JSON theo schema; backend tự `validate`, không tin đầu ra.
+- Rate limit theo IP, timeout 10 giây; lỗi hoặc tắt AI thì trả `503` và frontend quay về form thường.
+- API key chỉ ở biến môi trường `ANTHROPIC_API_KEY`.
+
+## 7. Cắt ngang (cross-cutting)
+
+- **Bảo mật**: BCrypt, JWT hết hạn sau 24 giờ, CORS chỉ cho origin của frontend, mọi truy vấn của chủ sân đều kiểm tra quyền sở hữu venue (chống IDOR), SĐT khách không trả ra API công khai.
+- **Rate limit**: bộ đếm trong bộ nhớ theo IP (đủ cho 1 instance).
+- **Lỗi**: một `@RestControllerAdvice` map exception → `ProblemDetail`; bắt `DataIntegrityViolationException` và kiểm tra tên constraint.
+- **Thời gian**: inject `Clock` để test được "bây giờ" cố định.
+- **Cấu hình**: toàn bộ bí mật qua biến môi trường. Khi dev dùng file `.env` ở thư mục gốc (Docker Compose và Spring Boot đều đọc; mẫu ở `.env.example`, không commit `.env`). Khi deploy đặt biến trên nền tảng hoặc máy chủ. Chỉ MỘT file `.env` ở gốc repo: Vite đọc chung nhờ `envDir: '..'` và chỉ đưa biến `VITE_*` ra trình duyệt (không đặt bí mật dưới tiền tố này). Frontend gọi `/api` bằng đường dẫn tương đối nên không cần biến URL backend.
+
+## 8. Chiến lược test
+
+| Loại | Đối tượng | Công cụ |
+|---|---|---|
+| Unit | `SlotCalculator`, `PriceCalculator`, validate AI | JUnit 5 |
+| Tích hợp | Repository, constraint, API | Spring Boot Test + Testcontainers (PostgreSQL thật) |
+| Đồng thời | N request cùng đặt một sân, một giờ → đúng 1 thành công | Testcontainers + `ExecutorService` |
+| Bảo mật | Chủ sân A không sửa được booking cụm sân B | MockMvc |
+
+## 9. Thứ tự dựng nền (khớp task T01–T06)
+
+1. Ở thư mục gốc repo, chạy `docker compose up -d` → PostgreSQL chạy.
+2. Đặt `V1__init.sql` vào `backend/src/main/resources/db/migration/`, rồi chạy `.\gradlew.bat bootRun` trong thư mục `backend/` để Flyway tạo bảng.
+3. Làm `auth` (đăng ký, đăng nhập, JWT) trước, vì mọi API của chủ sân cần nó.
+4. Làm `common` (error handler, Clock) cùng lúc, để các module sau dùng chung.

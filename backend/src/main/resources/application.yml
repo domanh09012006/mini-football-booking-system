@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: sanbong
+  config:
+    # Nạp file .env ở gốc repo (vì Gradle chạy từ backend/). Không có file thì bỏ qua.
+    # Biến môi trường thật của hệ điều hành vẫn được ưu tiên hơn file này.
+    import: optional:file:../.env[.properties],optional:file:.env[.properties]
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/sanbong}
+    username: ${DB_USER:sanbong}
+    password: ${DB_PASSWORD:sanbong}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate        # schema do Flyway quản lý, Hibernate chỉ kiểm tra
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    time-zone: UTC
+    datatype:
+      datetime:
+        write-dates-as-timestamps: false
+
+server:
+  port: 8080
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:change-me-in-env-at-least-32-characters-long}
+    expires-minutes: 1440
+  cors:
+    allowed-origin: ${CORS_ORIGIN:http://localhost:5173}
+  rate-limit:
+    booking-per-ip-per-hour: 20
+    ai-per-ip-per-day: 30
+  ai:
+    enabled: ${AI_ENABLED:false}
+    api-key: ${ANTHROPIC_API_KEY:}   # chỉ đọc từ biến môi trường, không commit
+    timeout-seconds: 10

@@ -1,0 +1,12 @@
+@import "tailwindcss";
+
+@theme {
+  --color-turf-50: #f0fdf4;
+  --color-turf-100: #dcfce7;
+  --color-turf-200: #bbf7d0;
+  --color-turf-500: #22c55e;
+  --color-turf-600: #16a34a;
+  --color-turf-700: #15803d;
+  --color-turf-800: #166534;
+  --color-turf-900: #14532d;
+}
