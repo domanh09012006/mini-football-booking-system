@@ -39,6 +39,7 @@ out/
 ### Frontend & Environment ###
 node_modules/
 dist/
+*.tsbuildinfo
 .env
 .env.*
 !.env.example
