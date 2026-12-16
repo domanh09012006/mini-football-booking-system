@@ -1,6 +1,6 @@
 package com.example.minifootballbookingsystem.booking.controller;
 
-import com.example.minifootballbookingsystem.auth.security.AuthUserDetails;
+import com.example.minifootballbookingsystem.auth.security.CurrentUser;
 import com.example.minifootballbookingsystem.booking.dto.OwnerBookingResponse;
 import com.example.minifootballbookingsystem.booking.service.BookingService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -9,7 +9,6 @@ import java.time.LocalDate;
 import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -33,10 +32,9 @@ public class OwnerBookingController {
     @GetMapping("/{id}/bookings")
     @Operation(summary = "Lấy danh sách booking trong ngày của cụm sân (kiểm tra quyền sở hữu)")
     public ResponseEntity<List<OwnerBookingResponse>> getBookingsByDate(
-        @AuthenticationPrincipal AuthUserDetails principal,
         @PathVariable Long id,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date
     ) {
-        return ResponseEntity.ok(bookingService.getOwnerBookingsForDate(id, principal.getId(), date));
+        return ResponseEntity.ok(bookingService.getOwnerBookingsForDate(id, CurrentUser.requireId(), date));
     }
 }

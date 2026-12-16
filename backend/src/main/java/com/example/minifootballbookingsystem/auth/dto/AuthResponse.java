@@ -8,9 +8,9 @@ import com.example.minifootballbookingsystem.auth.entity.Role;
 public record AuthResponse(
     String accessToken,
     String tokenType,
-    long expiresInMinutes,
+    long expiresIn,
     UserSummary user
 ) {
-    public record UserSummary(Long id, String email, Role role) {
+    public record UserSummary(Long id, String email, Role role, String phone) {
     }
 }

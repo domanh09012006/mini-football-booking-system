@@ -1,7 +1,10 @@
 package com.example.minifootballbookingsystem.venue.service;
 
-import com.example.minifootballbookingsystem.common.exception.ForbiddenException;
+import com.example.minifootballbookingsystem.auth.entity.User;
+import com.example.minifootballbookingsystem.auth.repository.UserRepository;
+import com.example.minifootballbookingsystem.common.exception.ConflictException;
 import com.example.minifootballbookingsystem.common.exception.ResourceNotFoundException;
+import com.example.minifootballbookingsystem.common.util.PhoneNumbers;
 import com.example.minifootballbookingsystem.pitch.dto.OpeningHourDto;
 import com.example.minifootballbookingsystem.pitch.dto.PitchDto;
 import com.example.minifootballbookingsystem.pitch.entity.OpeningHour;
@@ -11,36 +14,58 @@ import com.example.minifootballbookingsystem.pitch.repository.PitchRepository;
 import com.example.minifootballbookingsystem.pricing.dto.PriceRuleDto;
 import com.example.minifootballbookingsystem.pricing.entity.PriceRule;
 import com.example.minifootballbookingsystem.pricing.repository.PriceRuleRepository;
-import com.example.minifootballbookingsystem.venue.dto.OwnerVenueResponse;
+import com.example.minifootballbookingsystem.venue.dto.CreateVenueRequest;
 import com.example.minifootballbookingsystem.venue.dto.PublicVenueResponse;
+import com.example.minifootballbookingsystem.venue.dto.SlugAvailabilityResponse;
+import com.example.minifootballbookingsystem.venue.dto.UpdateVenueRequest;
+import com.example.minifootballbookingsystem.venue.dto.VenueResponse;
 import com.example.minifootballbookingsystem.venue.entity.Venue;
 import com.example.minifootballbookingsystem.venue.repository.VenueRepository;
+import com.example.minifootballbookingsystem.venue.util.VenueSlugs;
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Read and ownership-check operations for venues.
+ * Business logic for owner venue CRUD and public venue lookup.
  */
 @Service
 @Transactional(readOnly = true)
 public class VenueService {
 
+    private static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
+    private static final int DEFAULT_SLOT_STEP_MIN = 30;
+    private static final int DEFAULT_MIN_NOTICE_MIN = 60;
+    private static final int DEFAULT_MAX_ADVANCE_DAYS = 30;
+    private static final int DEFAULT_CANCEL_BEFORE_HOURS = 24;
+    private static final int DEFAULT_MAX_PENDING_PER_PHONE = 3;
+
     private final VenueRepository venueRepository;
+    private final UserRepository userRepository;
+    private final VenueAccessService venueAccessService;
     private final PitchRepository pitchRepository;
     private final OpeningHourRepository openingHourRepository;
     private final PriceRuleRepository priceRuleRepository;
+    private final Clock clock;
 
     public VenueService(
         VenueRepository venueRepository,
+        UserRepository userRepository,
+        VenueAccessService venueAccessService,
         PitchRepository pitchRepository,
         OpeningHourRepository openingHourRepository,
-        PriceRuleRepository priceRuleRepository
+        PriceRuleRepository priceRuleRepository,
+        Clock clock
     ) {
         this.venueRepository = venueRepository;
+        this.userRepository = userRepository;
+        this.venueAccessService = venueAccessService;
         this.pitchRepository = pitchRepository;
         this.openingHourRepository = openingHourRepository;
         this.priceRuleRepository = priceRuleRepository;
+        this.clock = clock;
     }
 
     public PublicVenueResponse getPublicVenueBySlug(String slug) {
@@ -78,37 +103,95 @@ public class VenueService {
         );
     }
 
-    public List<OwnerVenueResponse> getOwnerVenues(Long ownerId) {
-        return venueRepository.findByOwnerIdOrderByIdAsc(ownerId)
+    public List<VenueResponse> getOwnerVenues(Long ownerId) {
+        return venueRepository.findByOwnerIdOrderByCreatedAtAscIdAsc(ownerId)
             .stream()
-            .map(this::toOwnerVenueResponse)
+            .map(VenueService::toVenueResponse)
             .toList();
     }
 
-    public Venue requireOwnedVenue(Long venueId, Long ownerId) {
-        Venue venue = venueRepository.findById(venueId)
-            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cụm sân ID=" + venueId));
-        if (!venue.getOwner().getId().equals(ownerId)) {
-            throw new ForbiddenException("Bạn không có quyền truy cập cụm sân này");
+    public VenueResponse getOwnedVenue(Long venueId, Long ownerId) {
+        Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
+        return toVenueResponse(venue);
+    }
+
+    @Transactional
+    public VenueResponse createVenue(Long ownerId, CreateVenueRequest request) {
+        String normalizedSlug = VenueSlugs.normalize(request.slug());
+        if (venueRepository.existsBySlug(normalizedSlug)) {
+            throw new ConflictException(VenueSlugs.TAKEN_MESSAGE);
         }
-        return venue;
+
+        User ownerRef = userRepository.getReferenceById(ownerId);
+
+        Venue venue = new Venue();
+        venue.setOwner(ownerRef);
+        venue.setName(request.name());
+        venue.setSlug(normalizedSlug);
+        venue.setAddress(request.address());
+        venue.setPhone(PhoneNumbers.normalize(request.phone()));
+        venue.setTimezone(DEFAULT_TIMEZONE);
+        venue.setSlotStepMin(request.slotStepMin() != null ? request.slotStepMin() : DEFAULT_SLOT_STEP_MIN);
+        venue.setMinNoticeMin(request.minNoticeMin() != null ? request.minNoticeMin() : DEFAULT_MIN_NOTICE_MIN);
+        venue.setMaxAdvanceDays(request.maxAdvanceDays() != null ? request.maxAdvanceDays() : DEFAULT_MAX_ADVANCE_DAYS);
+        venue.setCancelBeforeHours(
+            request.cancelBeforeHours() != null ? request.cancelBeforeHours() : DEFAULT_CANCEL_BEFORE_HOURS
+        );
+        venue.setMaxPendingPerPhone(
+            request.maxPendingPerPhone() != null ? request.maxPendingPerPhone() : DEFAULT_MAX_PENDING_PER_PHONE
+        );
+        venue.setCreatedAt(Instant.now(clock));
+
+        Venue saved = venueRepository.saveAndFlush(venue);
+        return toVenueResponse(saved);
     }
 
-    private OwnerVenueResponse toOwnerVenueResponse(Venue venue) {
-        List<PitchDto> pitches = pitchRepository.findByVenueIdOrderByIdAsc(venue.getId())
-            .stream()
-            .map(VenueService::toPitchDto)
-            .toList();
-        List<OpeningHourDto> openingHours = openingHourRepository.findByVenueIdOrderByWeekdayAsc(venue.getId())
-            .stream()
-            .map(VenueService::toOpeningHourDto)
-            .toList();
-        List<PriceRuleDto> priceRules = priceRuleRepository.findByVenueIdOrderByPitchTypeAscStartTimeAsc(venue.getId())
-            .stream()
-            .map(VenueService::toPriceRuleDto)
-            .toList();
+    @Transactional
+    public VenueResponse updateVenue(Long venueId, Long ownerId, UpdateVenueRequest request) {
+        Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
 
-        return new OwnerVenueResponse(
+        venue.setName(request.name());
+        venue.setAddress(request.address());
+        venue.setPhone(PhoneNumbers.normalize(request.phone()));
+        if (request.slotStepMin() != null) {
+            venue.setSlotStepMin(request.slotStepMin());
+        }
+        if (request.minNoticeMin() != null) {
+            venue.setMinNoticeMin(request.minNoticeMin());
+        }
+        if (request.maxAdvanceDays() != null) {
+            venue.setMaxAdvanceDays(request.maxAdvanceDays());
+        }
+        if (request.cancelBeforeHours() != null) {
+            venue.setCancelBeforeHours(request.cancelBeforeHours());
+        }
+        if (request.maxPendingPerPhone() != null) {
+            venue.setMaxPendingPerPhone(request.maxPendingPerPhone());
+        }
+
+        Venue saved = venueRepository.saveAndFlush(venue);
+        return toVenueResponse(saved);
+    }
+
+    public SlugAvailabilityResponse checkSlugAvailability(String rawSlug) {
+        String normalized = VenueSlugs.normalize(rawSlug);
+        if (normalized == null || normalized.isEmpty()) {
+            return SlugAvailabilityResponse.unavailable(SlugAvailabilityResponse.REASON_INVALID);
+        }
+        if (VenueSlugs.isReserved(normalized)) {
+            return SlugAvailabilityResponse.unavailable(SlugAvailabilityResponse.REASON_RESERVED);
+        }
+        if (!VenueSlugs.isValidFormat(normalized)) {
+            return SlugAvailabilityResponse.unavailable(SlugAvailabilityResponse.REASON_INVALID);
+        }
+        if (venueRepository.existsBySlug(normalized)) {
+            return SlugAvailabilityResponse.unavailable(SlugAvailabilityResponse.REASON_TAKEN);
+        }
+        return SlugAvailabilityResponse.availableSlug();
+    }
+
+    private static VenueResponse toVenueResponse(Venue venue) {
+        return new VenueResponse(
             venue.getId(),
             venue.getName(),
             venue.getSlug(),
@@ -120,9 +203,7 @@ public class VenueService {
             venue.getMaxAdvanceDays(),
             venue.getCancelBeforeHours(),
             venue.getMaxPendingPerPhone(),
-            pitches,
-            openingHours,
-            priceRules
+            venue.getCreatedAt()
         );
     }
 

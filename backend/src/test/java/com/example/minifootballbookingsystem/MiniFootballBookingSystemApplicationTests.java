@@ -77,6 +77,7 @@ class MiniFootballBookingSystemApplicationTests {
     void contextLoadsAndFlywaySeededDemoData() {
         User demoOwner = userRepository.findByEmail("demo@sanbong.vn").orElseThrow();
         assertThat(passwordEncoder.matches("demo1234", demoOwner.getPasswordHash())).isTrue();
+        assertThat(demoOwner.getPhone()).isEqualTo("0900000000");
 
         PublicVenueResponse venue = venueService.getPublicVenueBySlug("san-demo");
         assertThat(venue.name()).isEqualTo("Sân Bóng Mini Demo");
@@ -172,7 +173,7 @@ class MiniFootballBookingSystemApplicationTests {
         MvcResult registerResult = mockMvc.perform(post("/api/auth/register")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"email":"other-owner@sanbong.vn","password":"password123"}
+                    {"email":"other-owner@sanbong.vn","password":"password123","phone":"0902 345 678"}
                     """))
             .andExpect(status().isCreated())
             .andReturn();

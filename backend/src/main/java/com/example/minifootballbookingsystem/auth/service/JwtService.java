@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Date;
 import javax.crypto.SecretKey;
 import org.springframework.stereotype.Service;
 
@@ -25,10 +26,16 @@ public class JwtService {
     private final Clock clock;
 
     public JwtService(JwtProperties properties, Clock clock) {
-        if (properties.getSecret() == null || properties.getSecret().getBytes(StandardCharsets.UTF_8).length < 32) {
-            throw new IllegalStateException("JWT secret must be at least 32 bytes long");
+        String secret = properties.getSecret();
+        if (secret == null || secret.isBlank() || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalStateException(
+                "Cấu hình JWT không hợp lệ: app.jwt.secret (JWT_SECRET) phải có độ dài tối thiểu 32 byte UTF-8"
+            );
         }
-        this.signingKey = Keys.hmacShaKeyFor(properties.getSecret().getBytes(StandardCharsets.UTF_8));
+        if (properties.getExpiresMinutes() <= 0) {
+            throw new IllegalStateException("Cấu hình JWT không hợp lệ: app.jwt.expires-minutes phải lớn hơn 0");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expiresMinutes = properties.getExpiresMinutes();
         this.clock = clock;
     }
@@ -37,11 +44,11 @@ public class JwtService {
         Instant now = Instant.now(clock);
         Instant expiresAt = now.plus(expiresMinutes, ChronoUnit.MINUTES);
         return Jwts.builder()
-            .subject(user.getEmail())
-            .claim("userId", user.getId())
+            .subject(String.valueOf(user.getId()))
+            .claim("email", user.getEmail())
             .claim("role", user.getRole().name())
-            .claim("iat", now.getEpochSecond())
-            .claim("exp", expiresAt.getEpochSecond())
+            .issuedAt(Date.from(now))
+            .expiration(Date.from(expiresAt))
             .signWith(signingKey)
             .compact();
     }
@@ -49,21 +56,32 @@ public class JwtService {
     public JwtClaims parseAndValidate(String token) {
         Claims claims = Jwts.parser()
             .verifyWith(signingKey)
-            .clock(() -> java.util.Date.from(Instant.now(clock)))
+            .clock(() -> Date.from(Instant.now(clock)))
             .build()
             .parseSignedClaims(token)
             .getPayload();
 
-        Number userIdNum = claims.get("userId", Number.class);
+        String subject = claims.getSubject();
+        String email = claims.get("email", String.class);
         String roleName = claims.get("role", String.class);
-        if (userIdNum == null || roleName == null || claims.getSubject() == null) {
+        if (subject == null || email == null || roleName == null) {
             throw new JwtException("Missing required JWT claims");
         }
-        return new JwtClaims(userIdNum.longValue(), claims.getSubject(), Role.valueOf(roleName));
+        Long userId;
+        try {
+            userId = Long.valueOf(subject);
+        } catch (NumberFormatException ex) {
+            throw new JwtException("Invalid subject claim", ex);
+        }
+        return new JwtClaims(userId, email, Role.valueOf(roleName));
     }
 
     public long getExpiresMinutes() {
         return expiresMinutes;
+    }
+
+    public long getExpiresSeconds() {
+        return Math.multiplyExact(expiresMinutes, 60L);
     }
 
     public record JwtClaims(Long userId, String email, Role role) {

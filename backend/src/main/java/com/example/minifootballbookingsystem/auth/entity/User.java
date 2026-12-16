@@ -32,6 +32,9 @@ public class User {
     @Column(nullable = false, length = 20)
     private Role role = Role.OWNER;
 
+    @Column(length = 20)
+    private String phone;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -39,9 +42,14 @@ public class User {
     }
 
     public User(String email, String passwordHash, Role role, Instant createdAt) {
+        this(email, passwordHash, role, null, createdAt);
+    }
+
+    public User(String email, String passwordHash, Role role, String phone, Instant createdAt) {
         this.email = email;
         this.passwordHash = passwordHash;
         this.role = role != null ? role : Role.OWNER;
+        this.phone = phone;
         this.createdAt = createdAt;
     }
 
@@ -81,6 +89,14 @@ public class User {
 
     public void setRole(Role role) {
         this.role = role;
+    }
+
+    public String getPhone() {
+        return phone;
+    }
+
+    public void setPhone(String phone) {
+        this.phone = phone;
     }
 
     public Instant getCreatedAt() {

@@ -4,6 +4,7 @@ import com.example.minifootballbookingsystem.auth.security.JsonSecurityHandlers;
 import com.example.minifootballbookingsystem.auth.security.JwtAuthenticationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
@@ -48,8 +49,9 @@ public class SecurityConfig {
                 .accessDeniedHandler(securityHandlers)
             )
             .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                 .requestMatchers(
-                    "/api/auth/**",
                     "/api/public/**",
                     "/swagger-ui.html",
                     "/swagger-ui/**",

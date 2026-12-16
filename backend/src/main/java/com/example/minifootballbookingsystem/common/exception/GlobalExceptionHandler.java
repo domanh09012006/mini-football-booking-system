@@ -1,9 +1,11 @@
 package com.example.minifootballbookingsystem.common.exception;
 
+import com.example.minifootballbookingsystem.venue.util.VenueSlugs;
 import jakarta.validation.ConstraintViolationException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,12 +39,20 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidation(MethodArgumentNotValidException ex) {
         Map<String, String> fieldErrors = new LinkedHashMap<>();
-        for (FieldError error : ex.getBindingResult().getFieldErrors()) {
-            fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage());
-        }
+        ex.getBindingResult().getFieldErrors().stream()
+            .sorted((a, b) -> Integer.compare(validationPriority(a), validationPriority(b)))
+            .forEach(error -> fieldErrors.putIfAbsent(error.getField(), error.getDefaultMessage()));
         ProblemDetail problem = buildProblem(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ", "Vui lòng kiểm tra lại thông tin đã nhập");
         problem.setProperty("errors", fieldErrors);
         return problem;
+    }
+
+    private static int validationPriority(FieldError error) {
+        String code = error.getCode();
+        if ("NotBlank".equals(code) || "NotNull".equals(code) || "NotEmpty".equals(code)) {
+            return 0;
+        }
+        return 1;
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -50,9 +60,13 @@ public class GlobalExceptionHandler {
         return buildProblem(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ", ex.getMessage());
     }
 
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ProblemDetail handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return buildProblem(HttpStatus.BAD_REQUEST, "Yêu cầu không hợp lệ", "Nội dung JSON không đúng định dạng");
+    }
+
     @ExceptionHandler({
         BadRequestException.class,
-        HttpMessageNotReadableException.class,
         MethodArgumentTypeMismatchException.class,
         MissingServletRequestParameterException.class
     })
@@ -82,11 +96,13 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ProblemDetail handleDataIntegrity(DataIntegrityViolationException ex) {
-        String message = extractMostSpecificMessage(ex).toLowerCase();
+        String info = extractConstraintInfo(ex).toLowerCase(Locale.ROOT);
         String detail = "Dữ liệu bị trùng hoặc vi phạm ràng buộc hệ thống";
-        if (message.contains("no_overlapping_bookings")) {
+        if (info.contains("no_overlapping_bookings")) {
             detail = "Khung giờ vừa có người đặt, vui lòng chọn giờ khác";
-        } else if (message.contains("users_email_key") || message.contains("email")) {
+        } else if (info.contains("venues_slug_key")) {
+            detail = VenueSlugs.TAKEN_MESSAGE;
+        } else if (info.contains("users_email_key")) {
             detail = "Email đã được sử dụng";
         }
         return buildProblem(HttpStatus.CONFLICT, "Xung đột dữ liệu", detail);
@@ -115,11 +131,19 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    private static String extractMostSpecificMessage(Throwable ex) {
+    private static String extractConstraintInfo(Throwable ex) {
+        StringBuilder sb = new StringBuilder();
         Throwable current = ex;
-        while (current.getCause() != null) {
+        while (current != null) {
+            if (current instanceof org.hibernate.exception.ConstraintViolationException hibernateEx
+                && hibernateEx.getConstraintName() != null) {
+                sb.append(hibernateEx.getConstraintName()).append(' ');
+            }
+            if (current.getMessage() != null) {
+                sb.append(current.getMessage()).append(' ');
+            }
             current = current.getCause();
         }
-        return current.getMessage() != null ? current.getMessage() : "";
+        return sb.toString();
     }
 }

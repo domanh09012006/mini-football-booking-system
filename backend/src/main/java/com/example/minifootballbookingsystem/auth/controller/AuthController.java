@@ -3,12 +3,14 @@ package com.example.minifootballbookingsystem.auth.controller;
 import com.example.minifootballbookingsystem.auth.dto.AuthResponse;
 import com.example.minifootballbookingsystem.auth.dto.LoginRequest;
 import com.example.minifootballbookingsystem.auth.dto.RegisterRequest;
+import com.example.minifootballbookingsystem.auth.security.CurrentUser;
 import com.example.minifootballbookingsystem.auth.service.AuthService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -38,5 +40,11 @@ public class AuthController {
     @Operation(summary = "Đăng nhập và nhận JWT")
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(authService.login(request));
+    }
+
+    @GetMapping("/me")
+    @Operation(summary = "Lấy thông tin tài khoản hiện tại từ JWT")
+    public ResponseEntity<AuthResponse.UserSummary> me() {
+        return ResponseEntity.ok(authService.getCurrentUser(CurrentUser.requireId()));
     }
 }

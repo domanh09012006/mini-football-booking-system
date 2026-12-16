@@ -6,7 +6,7 @@ import com.example.minifootballbookingsystem.booking.dto.OwnerBookingResponse;
 import com.example.minifootballbookingsystem.booking.entity.Booking;
 import com.example.minifootballbookingsystem.booking.repository.BookingRepository;
 import com.example.minifootballbookingsystem.venue.entity.Venue;
-import com.example.minifootballbookingsystem.venue.service.VenueService;
+import com.example.minifootballbookingsystem.venue.service.VenueAccessService;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -20,11 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class BookingService {
 
-    private final VenueService venueService;
+    private final VenueAccessService venueAccessService;
     private final BookingRepository bookingRepository;
 
-    public BookingService(VenueService venueService, BookingRepository bookingRepository) {
-        this.venueService = venueService;
+    public BookingService(VenueAccessService venueAccessService, BookingRepository bookingRepository) {
+        this.venueAccessService = venueAccessService;
         this.bookingRepository = bookingRepository;
     }
 
@@ -33,7 +33,7 @@ public class BookingService {
      */
     @Transactional(readOnly = true)
     public List<OwnerBookingResponse> getOwnerBookingsForDate(Long venueId, Long ownerId, LocalDate date) {
-        Venue venue = venueService.requireOwnedVenue(venueId, ownerId);
+        Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
         ZoneId zoneId = ZoneId.of(venue.getTimezone());
         Instant dayStart = date.atStartOfDay(zoneId).toInstant();
         Instant dayEnd = date.plusDays(1).atStartOfDay(zoneId).toInstant();

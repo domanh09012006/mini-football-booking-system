@@ -69,6 +69,8 @@ Chi tiết trong `V1__init.sql` (đã chạy thử trên PostgreSQL 16). Các qu
 | `cancel_token` ngẫu nhiên, `UNIQUE` | Khách hủy không cần tài khoản |
 | `seen_by_owner` | Chủ sân thấy lượt đặt mới (thay cho thông báo ngoài) |
 | `source`: ONLINE / PHONE / AI | Thống kê nguồn đặt |
+| `users.phone` (`VARCHAR(20)`, nullable, **không đặt `UNIQUE`**) | Lưu dạng chuẩn hóa `^0[0-9]{9}$` (`V3__add_user_phone.sql`). Cho phép `NULL` để tương thích tài khoản cũ; bắt buộc ở API đăng ký mới. Không đặt `UNIQUE` để không chặn trường hợp dùng chung số hotline hoặc chủ sân tạo nhiều tài khoản |
+| `venues.slug` **khóa bất biến sau khi tạo** + danh sách dành riêng | Chuẩn hóa trim + chữ thường, khớp `^[a-z0-9]+(-[a-z0-9]+)*$` (3–60 ký tự), không đổi qua `PUT` để tránh gãy link `/v/{slug}` và mã QR đã in. Chặn trùng bằng `UNIQUE` DB (`venues_slug_key` → 409). Danh sách slug dành riêng (`VenueSlugs.RESERVED_SLUGS`): `admin`, `api`, `login`, `register`, `logout`, `owner`, `v`, `app`, `www`, `static`, `assets`, `docs`, `swagger-ui`, `v3`, `health`, `actuator`, `public`, `auth`, `dashboard`, `settings`, `help`, `support` |
 | Lịch cố định = nhiều booking cùng `series_id` | Mỗi buổi vẫn chịu constraint |
 
 Chưa làm ở V1 (có chủ đích): sân ghép cha-con, đặt cọc, tài khoản khách.
@@ -92,8 +94,13 @@ Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, 
 
 | Method | Đường dẫn | Mục đích |
 |---|---|---|
-| POST | `/api/auth/register`, `/api/auth/login` | Tài khoản |
-| GET/POST/PUT | `/api/owner/venues` | Cụm sân của tôi |
+| POST | `/api/auth/register`, `/api/auth/login` | Đăng ký (`{ email, password, phone }` → 201, role `OWNER`), đăng nhập (`{ email, password }` → 200), trả JWT và `user: { id, email, role, phone }` (`phone` không đưa vào JWT claims) |
+| GET | `/api/auth/me` | Lấy thông tin tài khoản hiện tại (`id`, `email`, `role`, `phone`) từ JWT |
+| GET | `/api/owner/venues` | Danh sách cụm sân của chủ sân hiện tại (sắp xếp theo `created_at`), không trả `ownerId` |
+| POST | `/api/owner/venues` | Tạo cụm sân mới (`201 Created` + header `Location` + `VenueResponse`), lấy chủ sân từ JWT, `timezone = Asia/Ho_Chi_Minh`, SĐT chuẩn hóa qua `PhoneNumbers` |
+| GET | `/api/owner/venues/slug-available?slug=` | Kiểm tra slug khả dụng (`{ available, reason?: "TAKEN" \| "RESERVED" \| "INVALID" }`) |
+| GET | `/api/owner/venues/{id}` | Xem chi tiết cụm sân thuộc sở hữu của tôi (`404` nếu không tồn tại, `403` nếu không phải chủ) |
+| PUT | `/api/owner/venues/{id}` | Cập nhật thông tin và chính sách cụm sân (bỏ qua `slug` nếu gửi lên; slug không đổi sau khi tạo) |
 | CRUD | `/api/owner/venues/{id}/pitches` | Sân |
 | PUT | `/api/owner/venues/{id}/opening-hours` | Giờ mở cửa (cả tuần) |
 | CRUD | `/api/owner/venues/{id}/price-rules` | Bảng giá |
@@ -133,7 +140,9 @@ Câu của khách ─► IntentParser (Claude API) ─► JSON { date, startFrom
 
 ## 7. Cắt ngang (cross-cutting)
 
-- **Bảo mật**: BCrypt, JWT hết hạn sau 24 giờ, CORS chỉ cho origin của frontend, mọi truy vấn của chủ sân đều kiểm tra quyền sở hữu venue (chống IDOR), SĐT khách không trả ra API công khai.
+- **Bảo mật**: BCrypt, JWT hết hạn sau 24 giờ, CORS chỉ cho origin của frontend, SĐT khách không trả ra API công khai.
+  - **Lấy người dùng hiện tại**: dùng chung một tiện ích `CurrentUser.requireId()` đọc từ `SecurityContextHolder` (claim `sub` của JWT).
+  - **Kiểm tra quyền sở hữu cụm sân (chống IDOR)**: dùng chung một thành phần `VenueAccessService.requireOwnedVenue(venueId, currentUserId)` (không tồn tại → `404`, không thuộc sở hữu → `403`). Mọi endpoint `/api/owner/venues/{id}/...` hiện tại (xem/sửa cụm sân, lịch ngày) và sau này (sân, giờ mở cửa, bảng giá, closures, booking thủ công/cố định) bắt buộc đi qua thành phần này.
 - **Rate limit**: bộ đếm trong bộ nhớ theo IP (đủ cho 1 instance).
 - **Lỗi**: một `@RestControllerAdvice` map exception → `ProblemDetail`; bắt `DataIntegrityViolationException` và kiểm tra tên constraint.
 - **Thời gian**: inject `Clock` để test được "bây giờ" cố định.

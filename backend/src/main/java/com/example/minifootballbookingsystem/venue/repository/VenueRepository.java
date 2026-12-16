@@ -12,5 +12,7 @@ public interface VenueRepository extends JpaRepository<Venue, Long> {
 
     Optional<Venue> findBySlug(String slug);
 
-    List<Venue> findByOwnerIdOrderByIdAsc(Long ownerId);
+    boolean existsBySlug(String slug);
+
+    List<Venue> findByOwnerIdOrderByCreatedAtAscIdAsc(Long ownerId);
 }

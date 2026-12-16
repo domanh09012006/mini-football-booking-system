@@ -17,7 +17,7 @@ mini-football-booking-system/
 ├── backend/            # Project Spring Boot + Gradle
 │   ├── src/main/java/com/example/minifootballbookingsystem/
 │   │   ├── auth/       # đăng ký, đăng nhập, JWT, BCrypt, SecurityConfig stateless
-│   │   ├── venue/      # cụm sân, GET /api/public/venues/{slug}, GET /api/owner/venues
+│   │   ├── venue/      # cụm sân, CRUD /api/owner/venues, slug-available, VenueAccessService, GET /api/public/venues/{slug}
 │   │   ├── pitch/      # sân, giờ mở cửa, khoảng đóng sân (closures)
 │   │   ├── pricing/    # bảng giá theo loại sân, thứ trong tuần, khung giờ
 │   │   ├── booking/    # lịch đặt sân (GET /api/owner/venues/{id}/bookings?date=YYYY-MM-DD) và khung TODO cho /availability, /bookings
@@ -27,7 +27,8 @@ mini-football-booking-system/
 │       ├── application.yml
 │       └── db/migration/
 │           ├── V1__init.sql      # schema PostgreSQL + constraint no_overlapping_bookings (EXCLUDE USING gist)
-│           └── V2__seed_demo.sql # dữ liệu demo (chủ sân, cụm sân san-demo, 3 sân, giờ mở cửa 06:00–24:00, bảng giá và booking mẫu)
+│           ├── V2__seed_demo.sql # dữ liệu demo (chủ sân, cụm sân san-demo, 3 sân, giờ mở cửa 06:00–24:00, bảng giá và booking mẫu)
+│           └── V3__add_user_phone.sql # bổ sung cột users.phone (nullable, CHECK ^0[0-9]{9}$) và cập nhật SĐT tài khoản demo
 ├── frontend/           # React + Vite + TypeScript + Tailwind CSS + React Router + TanStack Query
 ├── docs/               # THIET_KE.md, DESIGN.md, screens.md
 ├── docker-compose.yml  # PostgreSQL 16 cho môi trường dev
@@ -98,6 +99,73 @@ npm run build
 - **URL giao diện khách đặt sân**: [http://localhost:5173/v/san-demo](http://localhost:5173/v/san-demo)
 - **URL quản lý của chủ sân**: [http://localhost:5173/owner](http://localhost:5173/owner) (đăng nhập tại `/login`, đăng ký mới tại `/register`)
 - **Swagger UI (OpenAPI)**: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
+
+## Ví dụ gọi API xác thực (Windows PowerShell)
+
+Khi PostgreSQL (`docker compose up -d`) và backend (`cd backend; .\gradlew.bat bootRun`) đang chạy tại `http://localhost:8080`:
+
+```powershell
+# 1. Đăng ký tài khoản chủ sân mới (201 Created — hỗ trợ SĐT dạng "0901 234 567", "+84 901 234 567", "(090) 123-4567"...)
+$reg = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/auth/register" `
+  -ContentType "application/json" `
+  -Body '{"email":"chusan@sanbong.vn","password":"matkhau123","phone":"+84 901 234 567"}'
+$reg
+
+# 2. Đăng nhập bằng tài khoản demo (200 OK)
+$login = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/auth/login" `
+  -ContentType "application/json" `
+  -Body '{"email":"demo@sanbong.vn","password":"demo1234"}'
+$token = $login.accessToken
+
+# 3. Xác thực token & lấy thông tin người dùng hiện tại gồm id, email, role, phone (200 OK)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/auth/me" `
+  -Headers @{ Authorization = "Bearer $token" }
+```
+
+## Ví dụ gọi API quản lý cụm sân (T07 — Windows PowerShell)
+
+Sử dụng `$token` nhận được sau khi đăng ký hoặc đăng nhập (chủ sân mới đăng ký):
+
+```powershell
+$headers = @{ Authorization = "Bearer $token" }
+
+# 1. Kiểm tra slug có sẵn hay không
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/slug-available?slug=san-hoa-binh" `
+  -Headers $headers
+
+# 2. Tạo cụm sân mới (201 Created + header Location)
+$createBody = @{
+  name    = "Sân Bóng Mini Hòa Bình"
+  slug    = "san-hoa-binh"
+  address = "25 Hoàng Quốc Việt, Cầu Giấy, Hà Nội"
+  phone   = "+84 912 345 678"
+} | ConvertTo-Json
+$venue = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/venues" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($createBody))
+$venue
+
+# 3. Lấy danh sách cụm sân của tôi (sắp xếp theo created_at)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues" -Headers $headers
+
+# 4. Xem chi tiết cụm sân của tôi
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)" -Headers $headers
+
+# 5. Cập nhật thông tin và chính sách cụm sân (slug không thay đổi sau khi tạo)
+$updateBody = @{
+  name               = "Sân Bóng Hòa Bình (Cơ sở 1)"
+  address            = "25B Hoàng Quốc Việt, Cầu Giấy, Hà Nội"
+  phone              = "0912 345 679"
+  slotStepMin        = 30
+  minNoticeMin       = 30
+  maxAdvanceDays     = 45
+  cancelBeforeHours  = 12
+  maxPendingPerPhone = 4
+} | ConvertTo-Json
+Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($venue.id)" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($updateBody))
+```
+
+> **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
 
 ## Biến môi trường
 
