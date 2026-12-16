@@ -190,10 +190,7 @@ class OwnerVenueIntegrationTest {
     }
 
     @Test
-    void createAndUpdateValidationReturns400WithFieldErrorsAndSingleEmptyPhoneViolation() throws Exception {
-        AuthSession owner = registerOwner("t07-validation@sanbong.vn");
-
-        // Verify strictly 1 Bean Validation violation on empty phone (reusing @ValidVietnamPhone without double error)
+    void emptyPhoneReturnsSingleValidationErrorForVenueRequests() {
         Set<ConstraintViolation<CreateVenueRequest>> createPhoneViolations = validator.validate(
             new CreateVenueRequest("Sân Test", "san-test-val", "10 Nguyễn Trãi", "", null, null, null, null, null)
         );
@@ -205,7 +202,7 @@ class OwnerVenueIntegrationTest {
             });
 
         Set<ConstraintViolation<UpdateVenueRequest>> updatePhoneViolations = validator.validate(
-            new UpdateVenueRequest("Sân Test", "10 Nguyễn Trãi", "", null, null, null, null, null)
+            new UpdateVenueRequest("Sân Test", "10 Nguyễn Trãi", "   ", null, null, null, null, null)
         );
         assertThat(updatePhoneViolations)
             .hasSize(1)
@@ -213,6 +210,11 @@ class OwnerVenueIntegrationTest {
                 assertThat(v.getPropertyPath().toString()).isEqualTo("phone");
                 assertThat(v.getMessage()).isEqualTo("Số điện thoại không được để trống");
             });
+    }
+
+    @Test
+    void createValidationReturns400WithFieldErrorsForMissingFieldsAndInvalidPolicies() throws Exception {
+        AuthSession owner = registerOwner("t07-validation@sanbong.vn");
 
         // Missing name, address, phone -> 400 with errors per field
         mockMvc.perform(post("/api/owner/venues")
@@ -373,16 +375,16 @@ class OwnerVenueIntegrationTest {
     }
 
     @Test
-    void updateVenueUpdatesFieldsNormalizesPhoneAndKeepsSlugImmutable() throws Exception {
-        AuthSession owner = registerOwner("t07-update@sanbong.vn");
+    void updateVenueIgnoresSlugInRequestBodyAndKeepsOriginalSlugImmutable() throws Exception {
+        AuthSession owner = registerOwner("t07-update-slug@sanbong.vn");
 
         MvcResult created = mockMvc.perform(post("/api/owner/venues")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
-                      "name": "Sân Gốc",
-                      "slug": "san-goc-immutable",
+                      "name": "Sân Khóa Slug",
+                      "slug": "san-khoa-slug",
                       "address": "Địa chỉ gốc",
                       "phone": "0905 111 222"
                     }
@@ -391,14 +393,49 @@ class OwnerVenueIntegrationTest {
             .andReturn();
         long venueId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
 
-        // PUT includes "slug": "thu-doi-slug" -> ignored, slug remains "san-goc-immutable"
+        // PUT includes "slug": "thu-doi-slug" -> ignored, slug remains "san-khoa-slug"
+        mockMvc.perform(put("/api/owner/venues/{id}", venueId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "name": "Sân Khóa Slug Đổi Tên",
+                      "slug": "thu-doi-slug",
+                      "address": "Địa chỉ mới",
+                      "phone": "0905 111 222"
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.slug").value("san-khoa-slug"));
+
+        assertThat(venueRepository.findById(venueId).orElseThrow().getSlug()).isEqualTo("san-khoa-slug");
+    }
+
+    @Test
+    void updateVenueSuccessUpdatesFieldsAndNormalizesPhone() throws Exception {
+        AuthSession owner = registerOwner("t07-update@sanbong.vn");
+
+        MvcResult created = mockMvc.perform(post("/api/owner/venues")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "name": "Sân Gốc",
+                      "slug": "san-goc-update",
+                      "address": "Địa chỉ gốc",
+                      "phone": "0905 111 222"
+                    }
+                    """))
+            .andExpect(status().isCreated())
+            .andReturn();
+        long venueId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+
         mockMvc.perform(put("/api/owner/venues/{id}", venueId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
                     {
                       "name": "  Sân Đã Cập Nhật  ",
-                      "slug": "thu-doi-slug",
                       "address": "  99 Nguyễn Chí Thanh, Đống Đa  ",
                       "phone": "(098) 765-4321",
                       "slotStepMin": 15,
@@ -411,7 +448,7 @@ class OwnerVenueIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(venueId))
             .andExpect(jsonPath("$.name").value("Sân Đã Cập Nhật"))
-            .andExpect(jsonPath("$.slug").value("san-goc-immutable"))
+            .andExpect(jsonPath("$.slug").value("san-goc-update"))
             .andExpect(jsonPath("$.address").value("99 Nguyễn Chí Thanh, Đống Đa"))
             .andExpect(jsonPath("$.phone").value("0987654321"))
             .andExpect(jsonPath("$.slotStepMin").value(15))
@@ -425,7 +462,7 @@ class OwnerVenueIntegrationTest {
         mockMvc.perform(get("/api/owner/venues/{id}", venueId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token()))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.slug").value("san-goc-immutable"))
+            .andExpect(jsonPath("$.slug").value("san-goc-update"))
             .andExpect(jsonPath("$.name").value("Sân Đã Cập Nhật"))
             .andExpect(jsonPath("$.phone").value("0987654321"))
             .andExpect(jsonPath("$.slotStepMin").value(15));

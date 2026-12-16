@@ -163,6 +163,22 @@ class AuthIntegrationTest {
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.errors.phone").isNotEmpty());
 
+        // Invalid phone formats
+        for (String invalidPhone : new String[]{"123", "0901234567890", "09012345ab"}) {
+            mockMvc.perform(post("/api/auth/register")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"email":"bad-phone@sanbong.vn","password":"password123","phone":"%s"}
+                        """.formatted(invalidPhone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.phone").value("Số điện thoại không hợp lệ (10 số, bắt đầu bằng 0)"));
+        }
+    }
+
+    @Test
+    void registerEmptyPhoneReturnsSingleValidationError() throws Exception {
         // Empty phone emits strictly one Bean Validation violation (no duplicate @NotBlank + @ValidVietnamPhone)
         Set<ConstraintViolation<RegisterRequest>> emptyPhoneViolations = validator.validate(
             new RegisterRequest("empty-phone@sanbong.vn", "password123", "")
@@ -184,7 +200,7 @@ class AuthIntegrationTest {
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.errors.phone").value("Số điện thoại không được để trống"));
 
-        // Blank phone
+        // Blank phone also emits strictly one violation
         Set<ConstraintViolation<RegisterRequest>> blankPhoneViolations = validator.validate(
             new RegisterRequest("blank-phone@sanbong.vn", "password123", "   ")
         );
@@ -198,19 +214,6 @@ class AuthIntegrationTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.status").value(400))
             .andExpect(jsonPath("$.errors.phone").value("Số điện thoại không được để trống"));
-
-        // Invalid phone formats
-        for (String invalidPhone : new String[]{"123", "0901234567890", "09012345ab"}) {
-            mockMvc.perform(post("/api/auth/register")
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content("""
-                        {"email":"bad-phone@sanbong.vn","password":"password123","phone":"%s"}
-                        """.formatted(invalidPhone)))
-                .andExpect(status().isBadRequest())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
-                .andExpect(jsonPath("$.status").value(400))
-                .andExpect(jsonPath("$.errors.phone").value("Số điện thoại không hợp lệ (10 số, bắt đầu bằng 0)"));
-        }
     }
 
     @Test
