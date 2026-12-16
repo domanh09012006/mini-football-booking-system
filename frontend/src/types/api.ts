@@ -7,12 +7,13 @@ export interface UserSummary {
   id: number;
   email: string;
   role: Role;
+  phone: string | null;
 }
 
 export interface AuthResponse {
   accessToken: string;
   tokenType: string;
-  expiresInMinutes: number;
+  expiresIn: number;
   user: UserSummary;
 }
 
@@ -51,9 +52,10 @@ export interface VenueDto {
   maxAdvanceDays: number;
   cancelBeforeHours: number;
   maxPendingPerPhone: number;
-  pitches: PitchDto[];
-  openingHours: OpeningHourDto[];
-  priceRules: PriceRuleDto[];
+  createdAt?: string;
+  pitches?: PitchDto[];
+  openingHours?: OpeningHourDto[];
+  priceRules?: PriceRuleDto[];
 }
 
 export interface OwnerBookingDto {

@@ -1,77 +1,235 @@
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
+import { useOwnerVenues } from '../hooks/useOwnerData';
+import { formatPhoneDisplay } from '../utils/phone';
 
-const NAV_ITEMS = [
-  { to: '/owner', label: 'Lưới lịch ngày', end: true },
-  { to: '/owner/pitches', label: 'Danh sách sân', end: false },
-  { to: '/owner/pricing', label: 'Bảng giá', end: false },
+interface NavItem {
+  to: string;
+  label: string;
+  end: boolean;
+  icon: ReactNode;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  {
+    to: '/owner',
+    label: 'Lịch',
+    end: true,
+    icon: (
+      <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path strokeLinecap="round" d="M16 2v4M8 2v4M3 10h18" />
+      </svg>
+    ),
+  },
+  {
+    to: '/owner/pitches',
+    label: 'Sân',
+    end: false,
+    icon: (
+      <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M12 5v14M3 9h3v6H3M21 9h-3v6h3" />
+        <circle cx="12" cy="12" r="2.2" />
+      </svg>
+    ),
+  },
+  {
+    to: '/owner/opening-hours',
+    label: 'Giờ mở cửa',
+    end: false,
+    icon: (
+      <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="12" cy="12" r="9" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 7v5l3 2" />
+      </svg>
+    ),
+  },
+  {
+    to: '/owner/pricing',
+    label: 'Bảng giá',
+    end: false,
+    icon: (
+      <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"
+        />
+      </svg>
+    ),
+  },
+  {
+    to: '/owner/settings',
+    label: 'Cài đặt',
+    end: false,
+    icon: (
+      <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <circle cx="12" cy="12" r="3" />
+        <path
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"
+        />
+      </svg>
+    ),
+  },
 ];
 
 export function OwnerLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const venuesQuery = useOwnerVenues();
+  const activeVenue = venuesQuery.data?.[0];
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileMenuOpen]);
 
   const handleLogout = () => {
     logout();
     navigate('/login', { replace: true });
   };
 
+  const formattedPhone = formatPhoneDisplay(user?.phone);
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-white">
+      <div className="flex h-16 items-center gap-3 border-b border-slate-200 px-5">
+        <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-turf-700 text-sm font-bold text-white">
+          SB
+        </span>
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold text-slate-900">Đặt Sân Bóng</p>
+          <p className="truncate text-xs text-slate-500">Quản lý chủ sân</p>
+        </div>
+      </div>
+
+      <nav aria-label="Điều hướng chủ sân" className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            onClick={() => setMobileMenuOpen(false)}
+            className={({ isActive }) =>
+              `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none ${
+                isActive
+                  ? 'bg-turf-100 font-semibold text-turf-800'
+                  : 'font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`
+            }
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="border-t border-slate-200 bg-slate-50/70 px-4 py-3.5">
+        <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Đang đăng nhập</p>
+        <p className="mt-0.5 truncate text-xs font-semibold text-slate-900" title={user?.email ?? ''}>
+          {user?.email ?? '—'}
+        </p>
+        {formattedPhone && (
+          <p className="mt-0.5 truncate text-xs text-slate-500 tabular-nums">{formattedPhone}</p>
+        )}
+      </div>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-turf-800 bg-turf-800 text-white shadow-xs">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-turf-600 text-sm font-bold">
-              SB
-            </span>
-            <div>
-              <h1 className="text-base font-bold leading-tight">Quản Lý Cụm Sân</h1>
-              <p className="text-xs text-turf-100">{user?.email}</p>
+    <div className="flex min-h-screen bg-slate-50">
+      {/* Desktop sidebar */}
+      <aside className="hidden w-60 shrink-0 border-r border-slate-200 bg-white lg:fixed lg:inset-y-0 lg:left-0 lg:block">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-40 flex lg:hidden" role="dialog" aria-modal="true" aria-label="Menu điều hướng">
+          <div
+            className="fixed inset-0 bg-slate-900/45"
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 flex w-72 max-w-[85vw] flex-col bg-white shadow-xl">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Đóng menu"
+              className="absolute top-2.5 right-2.5 inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+            {sidebarContent}
+          </div>
+        </div>
+      )}
+
+      {/* Main area */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Mở menu điều hướng"
+              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none lg:hidden"
+            >
+              <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
+              </svg>
+            </button>
+
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+                {venuesQuery.isLoading ? 'Đang tải cụm sân...' : (activeVenue?.name ?? 'Chưa có cụm sân')}
+              </h1>
+              {activeVenue?.slug && (
+                <Link
+                  to={`/v/${activeVenue.slug}`}
+                  className="hidden items-center rounded-full border border-turf-200 bg-turf-50 px-2.5 py-0.5 text-xs font-semibold text-turf-800 transition hover:bg-turf-100 sm:inline-flex"
+                >
+                  /v/{activeVenue.slug}
+                </Link>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <Link
-              to="/v/san-demo"
-              className="rounded-lg border border-turf-500/60 bg-turf-700/70 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-turf-700"
+          <div className="flex shrink-0 items-center gap-3">
+            <span
+              className="hidden max-w-[220px] truncate text-sm font-medium text-slate-600 md:inline"
+              title={user?.email ?? ''}
             >
-              Trang khách (/v/san-demo)
-            </Link>
+              {user?.email}
+            </span>
             <button
               type="button"
               onClick={handleLogout}
-              className="rounded-lg bg-white px-3 py-1.5 text-xs font-semibold text-turf-900 transition hover:bg-turf-50"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none"
             >
               Đăng xuất
             </button>
           </div>
-        </div>
+        </header>
 
-        <nav className="border-t border-turf-700/80 bg-turf-900/40">
-          <div className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 sm:px-6">
-            {NAV_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
-                className={({ isActive }) =>
-                  `whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium transition ${
-                    isActive
-                      ? 'border-white text-white'
-                      : 'border-transparent text-turf-100 hover:border-turf-400 hover:text-white'
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-        </nav>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <Outlet />
-      </main>
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

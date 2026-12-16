@@ -468,17 +468,17 @@ export function PublicVenuePage() {
             <h2 className="text-lg font-bold text-slate-900">Bảng giá niêm yết</h2>
             <p className="text-sm text-slate-600">Dữ liệu bảng giá được tải trực tiếp từ hệ thống của cụm sân.</p>
           </div>
-          <PriceRulesTable rules={venue.priceRules} />
+          <PriceRulesTable rules={venue.priceRules ?? []} />
         </section>
 
         <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <h3 className="text-base font-bold text-slate-900">Giờ mở cửa trong tuần</h3>
-            {venue.openingHours.length === 0 ? (
+            {(venue.openingHours ?? []).length === 0 ? (
               <p className="mt-2 text-sm text-slate-500">Chưa cấu hình giờ mở cửa.</p>
             ) : (
               <ul className="mt-3 divide-y divide-slate-100 text-sm">
-                {venue.openingHours.map((oh) => (
+                {(venue.openingHours ?? []).map((oh) => (
                   <li key={oh.weekday} className="flex items-center justify-between py-2">
                     <span className="font-medium text-slate-700">{formatWeekdayFull(oh.weekday)}</span>
                     <span className="font-mono text-xs font-semibold text-turf-800">

@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
   --color-turf-50: #f0fdf4;
   --color-turf-100: #dcfce7;
   --color-turf-200: #bbf7d0;
@@ -9,4 +11,17 @@
   --color-turf-700: #15803d;
   --color-turf-800: #166534;
   --color-turf-900: #14532d;
+  --color-turf-950: #052e16;
+
+  --color-peak-100: #fef3c7;
+  --color-peak-500: #f59e0b;
+  --color-peak-600: #d97706;
+  --color-peak-800: #92400e;
+}
+
+.turf-grid-bg {
+  background-image:
+    linear-gradient(to right, rgb(21 128 61 / 0.04) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(21 128 61 / 0.04) 1px, transparent 1px);
+  background-size: 40px 40px;
 }

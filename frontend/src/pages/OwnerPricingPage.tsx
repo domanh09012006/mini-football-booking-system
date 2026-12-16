@@ -57,7 +57,7 @@ export function OwnerPricingPage() {
         )}
       </div>
 
-      <PriceRulesTable rules={activeVenue.priceRules} />
+      <PriceRulesTable rules={activeVenue.priceRules ?? []} />
     </div>
   );
 }

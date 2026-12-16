@@ -1,5 +1,5 @@
 import { apiClient } from './client';
-import type { AuthResponse } from '../types/api';
+import type { AuthResponse, UserSummary } from '../types/api';
 
 export interface LoginPayload {
   email: string;
@@ -9,6 +9,7 @@ export interface LoginPayload {
 export interface RegisterPayload {
   email: string;
   password: string;
+  phone: string;
 }
 
 export async function loginApi(payload: LoginPayload): Promise<AuthResponse> {
@@ -19,4 +20,12 @@ export async function loginApi(payload: LoginPayload): Promise<AuthResponse> {
 export async function registerApi(payload: RegisterPayload): Promise<AuthResponse> {
   const { data } = await apiClient.post<AuthResponse>('/auth/register', payload);
   return data;
+}
+
+export async function getMeApi(): Promise<UserSummary> {
+  const { data } = await apiClient.get<UserSummary>('/auth/me');
+  return {
+    ...data,
+    phone: data.phone ?? null,
+  };
 }

@@ -12,6 +12,9 @@ export function OwnerPitchesPage() {
   const venues = venuesQuery.data ?? [];
   const activeVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0];
 
+  const pitches = activeVenue?.pitches ?? [];
+  const openingHours = activeVenue?.openingHours ?? [];
+
   if (venuesQuery.isLoading) {
     return <LoadingSpinner label="Đang tải danh sách sân..." />;
   }
@@ -57,7 +60,7 @@ export function OwnerPitchesPage() {
         )}
       </div>
 
-      {activeVenue.pitches.length === 0 ? (
+      {pitches.length === 0 ? (
         <EmptyState title="Chưa có sân bóng nào" description="Cụm sân hiện chưa có sân nào được khai báo." />
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -71,7 +74,7 @@ export function OwnerPitchesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {activeVenue.pitches.map((pitch) => (
+              {pitches.map((pitch) => (
                 <tr key={pitch.id} className="hover:bg-slate-50/70">
                   <td className="px-4 py-3 font-mono text-xs text-slate-500">#{pitch.id}</td>
                   <td className="px-4 py-3 font-semibold text-slate-900">{pitch.name}</td>
@@ -94,11 +97,11 @@ export function OwnerPitchesPage() {
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
         <h3 className="text-base font-bold text-slate-900">Giờ mở cửa cụm sân</h3>
-        {activeVenue.openingHours.length === 0 ? (
+        {openingHours.length === 0 ? (
           <p className="mt-2 text-sm text-slate-500">Chưa có cấu hình giờ mở cửa.</p>
         ) : (
           <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {activeVenue.openingHours.map((oh) => (
+            {openingHours.map((oh) => (
               <div key={oh.weekday} className="flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-sm">
                 <span className="font-medium text-slate-700">{formatWeekdayFull(oh.weekday)}</span>
                 <span className="font-mono text-xs font-semibold text-turf-800">
