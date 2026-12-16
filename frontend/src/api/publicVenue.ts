@@ -5,11 +5,11 @@ import type {
   PitchDto,
   PitchType,
   PriceRuleDto,
-  VenueDto,
+  PublicVenueResponse,
 } from '../types/api';
 
-export async function getPublicVenue(slug: string): Promise<VenueDto> {
-  const { data } = await apiClient.get<VenueDto>(`/public/venues/${encodeURIComponent(slug)}`);
+export async function getPublicVenue(slug: string): Promise<PublicVenueResponse> {
+  const { data } = await apiClient.get<PublicVenueResponse>(`/public/venues/${encodeURIComponent(slug)}`);
   return data;
 }
 

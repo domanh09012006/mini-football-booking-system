@@ -3,7 +3,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { App } from './App';
+import { ToastProvider } from './components/ui/Toast';
 import { AuthProvider } from './hooks/useAuth';
+import { VenueProvider } from './hooks/useCurrentVenue';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -20,7 +22,11 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
-          <App />
+          <VenueProvider>
+            <ToastProvider>
+              <App />
+            </ToastProvider>
+          </VenueProvider>
         </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>

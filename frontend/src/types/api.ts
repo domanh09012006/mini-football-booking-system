@@ -40,7 +40,10 @@ export interface PriceRuleDto {
   label: string | null;
 }
 
-export interface VenueDto {
+/**
+ * Matches backend VenueResponse (owner-scoped endpoints; intentionally excludes ownerId).
+ */
+export interface VenueResponse {
   id: number;
   name: string;
   slug: string;
@@ -52,10 +55,57 @@ export interface VenueDto {
   maxAdvanceDays: number;
   cancelBeforeHours: number;
   maxPendingPerPhone: number;
-  createdAt?: string;
-  pitches?: PitchDto[];
-  openingHours?: OpeningHourDto[];
-  priceRules?: PriceRuleDto[];
+  createdAt: string;
+}
+
+/**
+ * Matches backend PublicVenueResponse (public /api/public/venues/{slug}; excludes ownerId).
+ */
+export interface PublicVenueResponse {
+  id: number;
+  name: string;
+  slug: string;
+  address: string | null;
+  phone: string | null;
+  timezone: string;
+  slotStepMin: number;
+  minNoticeMin: number;
+  maxAdvanceDays: number;
+  cancelBeforeHours: number;
+  maxPendingPerPhone: number;
+  pitches: PitchDto[];
+  openingHours: OpeningHourDto[];
+  priceRules: PriceRuleDto[];
+}
+
+export type SlugUnavailableReason = 'TAKEN' | 'RESERVED' | 'INVALID';
+
+export interface SlugAvailabilityResponse {
+  available: boolean;
+  reason?: SlugUnavailableReason;
+}
+
+export interface CreateVenuePayload {
+  name: string;
+  slug: string;
+  address: string;
+  phone: string;
+  slotStepMin?: number;
+  minNoticeMin?: number;
+  maxAdvanceDays?: number;
+  cancelBeforeHours?: number;
+  maxPendingPerPhone?: number;
+}
+
+export interface UpdateVenuePayload {
+  name: string;
+  address: string;
+  phone: string;
+  slotStepMin?: number;
+  minNoticeMin?: number;
+  maxAdvanceDays?: number;
+  cancelBeforeHours?: number;
+  maxPendingPerPhone?: number;
 }
 
 export interface OwnerBookingDto {

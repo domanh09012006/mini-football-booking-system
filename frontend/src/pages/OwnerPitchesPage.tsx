@@ -1,63 +1,41 @@
-import { useState } from 'react';
 import { extractApiErrorMessage } from '../api/client';
 import { EmptyState } from '../components/EmptyState';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LoadingSpinner } from '../components/LoadingSpinner';
-import { useOwnerVenues } from '../hooks/useOwnerData';
+import { useCurrentVenue } from '../hooks/useCurrentVenue';
+import { usePublicVenue } from '../hooks/usePublicVenue';
 import { formatPitchType, formatTimeHm, formatWeekdayFull } from '../utils/format';
 
 export function OwnerPitchesPage() {
-  const [selectedVenueId, setSelectedVenueId] = useState<number | undefined>(undefined);
-  const venuesQuery = useOwnerVenues();
-  const venues = venuesQuery.data ?? [];
-  const activeVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0];
+  const { currentVenue } = useCurrentVenue();
+  const detailQuery = usePublicVenue(currentVenue?.slug);
 
-  const pitches = activeVenue?.pitches ?? [];
-  const openingHours = activeVenue?.openingHours ?? [];
+  if (!currentVenue) {
+    return null;
+  }
 
-  if (venuesQuery.isLoading) {
+  if (detailQuery.isLoading) {
     return <LoadingSpinner label="Đang tải danh sách sân..." />;
   }
 
-  if (venuesQuery.isError) {
+  if (detailQuery.isError) {
     return (
       <ErrorBanner
         title="Không thể tải danh sách sân"
-        message={extractApiErrorMessage(venuesQuery.error)}
-        onRetry={() => venuesQuery.refetch()}
+        message={extractApiErrorMessage(detailQuery.error)}
+        onRetry={() => detailQuery.refetch()}
       />
     );
   }
 
-  if (!activeVenue) {
-    return (
-      <EmptyState
-        title="Chưa có cụm sân"
-        description="Tài khoản chủ sân này chưa có cụm sân để hiển thị danh sách sân."
-      />
-    );
-  }
+  const pitches = detailQuery.data?.pitches ?? [];
+  const openingHours = detailQuery.data?.openingHours ?? [];
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">Danh sách sân — {activeVenue.name}</h2>
-          <p className="text-sm text-slate-600">Chế độ chỉ đọc (sẽ bổ sung thêm/sửa/xoá ở giai đoạn quản trị cụm sân).</p>
-        </div>
-        {venues.length > 1 && (
-          <select
-            value={activeVenue.id}
-            onChange={(e) => setSelectedVenueId(Number(e.target.value))}
-            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-800"
-          >
-            {venues.map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.name}
-              </option>
-            ))}
-          </select>
-        )}
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">Danh sách sân — {currentVenue.name}</h2>
+        <p className="text-sm text-slate-600">Chế độ chỉ đọc (sẽ bổ sung thêm/sửa/bật tắt sân ở giai đoạn tiếp theo).</p>
       </div>
 
       {pitches.length === 0 ? (

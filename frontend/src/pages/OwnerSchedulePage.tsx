@@ -4,7 +4,9 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
-import { useOwnerBookings, useOwnerVenues } from '../hooks/useOwnerData';
+import { useOwnerBookings } from '../hooks/useOwnerData';
+import { useCurrentVenue } from '../hooks/useCurrentVenue';
+import { usePublicVenue } from '../hooks/usePublicVenue';
 import type { BookingStatus, OwnerBookingDto, PitchDto } from '../types/api';
 import {
   formatBookingSource,
@@ -103,43 +105,21 @@ function buildPitchGridMap(pitches: PitchDto[], bookings: OwnerBookingDto[], tim
 export function OwnerSchedulePage() {
   const today = useMemo(() => getLocalDateString(0), []);
   const [selectedDate, setSelectedDate] = useState(today);
-  const [selectedVenueId, setSelectedVenueId] = useState<number | undefined>(undefined);
 
-  const venuesQuery = useOwnerVenues();
-  const venues = venuesQuery.data ?? [];
-  const activeVenue = venues.find((v) => v.id === selectedVenueId) ?? venues[0];
-
-  const bookingsQuery = useOwnerBookings(activeVenue?.id, selectedDate);
+  const { currentVenue } = useCurrentVenue();
+  const detailQuery = usePublicVenue(currentVenue?.slug);
+  const bookingsQuery = useOwnerBookings(currentVenue?.id, selectedDate);
   const bookings = bookingsQuery.data ?? [];
-  const pitches = activeVenue?.pitches ?? [];
-  const timeZone = activeVenue?.timezone ?? 'Asia/Ho_Chi_Minh';
+  const pitches = detailQuery.data?.pitches ?? [];
+  const timeZone = currentVenue?.timezone ?? 'Asia/Ho_Chi_Minh';
 
   const { startCellMap, occupiedCells } = useMemo(
     () => buildPitchGridMap(pitches, bookings, timeZone, selectedDate),
     [pitches, bookings, timeZone, selectedDate],
   );
 
-  if (venuesQuery.isLoading) {
-    return <LoadingSpinner label="Đang tải danh sách cụm sân..." />;
-  }
-
-  if (venuesQuery.isError) {
-    return (
-      <ErrorBanner
-        title="Không thể tải dữ liệu chủ sân"
-        message={extractApiErrorMessage(venuesQuery.error)}
-        onRetry={() => venuesQuery.refetch()}
-      />
-    );
-  }
-
-  if (!activeVenue) {
-    return (
-      <EmptyState
-        title="Bạn chưa có cụm sân nào"
-        description="Tài khoản chủ sân này chưa liên kết cụm sân nào trong hệ thống."
-      />
-    );
+  if (!currentVenue) {
+    return null;
   }
 
   return (
@@ -148,24 +128,11 @@ export function OwnerSchedulePage() {
       <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:flex-row lg:items-center lg:justify-between">
         <div className="flex flex-wrap items-center gap-3">
           <div>
-            <h2 className="text-lg font-bold text-slate-900">{activeVenue.name}</h2>
+            <h2 className="text-lg font-bold text-slate-900">{currentVenue.name}</h2>
             <p className="text-xs text-slate-500">
               Lịch ngày {formatDisplayDate(selectedDate)} • Múi giờ {timeZone}
             </p>
           </div>
-          {venues.length > 1 && (
-            <select
-              value={activeVenue.id}
-              onChange={(e) => setSelectedVenueId(Number(e.target.value))}
-              className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-800 focus:border-turf-600 focus:outline-none"
-            >
-              {venues.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -210,7 +177,7 @@ export function OwnerSchedulePage() {
       </div>
 
       {/* Bookings grid */}
-      {bookingsQuery.isLoading ? (
+      {bookingsQuery.isLoading || detailQuery.isLoading ? (
         <LoadingSpinner label="Đang tải lịch đặt sân..." />
       ) : bookingsQuery.isError ? (
         <ErrorBanner

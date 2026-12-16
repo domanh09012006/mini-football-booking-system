@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
-import { useOwnerVenues } from '../hooks/useOwnerData';
+import { useCurrentVenue } from '../hooks/useCurrentVenue';
 import { formatPhoneDisplay } from '../utils/phone';
 
 interface NavItem {
@@ -79,11 +79,9 @@ const NAV_ITEMS: NavItem[] = [
 
 export function OwnerLayout() {
   const { user, logout } = useAuth();
+  const { venues, currentVenue, selectVenue, isLoading } = useCurrentVenue();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-
-  const venuesQuery = useOwnerVenues();
-  const activeVenue = venuesQuery.data?.[0];
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -110,8 +108,8 @@ export function OwnerLayout() {
           SB
         </span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-bold text-slate-900">Đặt Sân Bóng</p>
-          <p className="truncate text-xs text-slate-500">Quản lý chủ sân</p>
+          <p className="truncate text-sm font-bold text-slate-900">Sân Bóng Mini</p>
+          <p className="truncate text-xs text-slate-500">Quản lý đặt sân</p>
         </div>
       </div>
 
@@ -137,6 +135,11 @@ export function OwnerLayout() {
       </nav>
 
       <div className="border-t border-slate-200 bg-slate-50/70 px-4 py-3.5">
+        {!isLoading && venues.length === 0 && (
+          <div className="mb-3 rounded-lg border border-peak-500/40 bg-peak-100/70 px-2.5 py-2 text-[11px] font-medium text-peak-800">
+            Chưa có cụm sân — hãy tạo cụm sân đầu tiên để kích hoạt link đặt sân.
+          </div>
+        )}
         <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Đang đăng nhập</p>
         <p className="mt-0.5 truncate text-xs font-semibold text-slate-900" title={user?.email ?? ''}>
           {user?.email ?? '—'}
@@ -194,16 +197,34 @@ export function OwnerLayout() {
               </svg>
             </button>
 
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg">
-                {venuesQuery.isLoading ? 'Đang tải cụm sân...' : (activeVenue?.name ?? 'Chưa có cụm sân')}
-              </h1>
-              {activeVenue?.slug && (
-                <Link
-                  to={`/v/${activeVenue.slug}`}
-                  className="hidden items-center rounded-full border border-turf-200 bg-turf-50 px-2.5 py-0.5 text-xs font-semibold text-turf-800 transition hover:bg-turf-100 sm:inline-flex"
+            <div className="flex min-w-0 items-center gap-2.5">
+              {isLoading ? (
+                <span className="text-sm font-medium text-slate-500">Đang tải cụm sân...</span>
+              ) : venues.length > 1 && currentVenue ? (
+                <select
+                  aria-label="Chọn cụm sân đang quản lý"
+                  value={currentVenue.id}
+                  onChange={(e) => selectVenue(Number(e.target.value))}
+                  className="min-h-[44px] max-w-[220px] truncate rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-turf-700 focus:ring-2 focus:ring-turf-100 focus:outline-none sm:max-w-[280px]"
                 >
-                  /v/{activeVenue.slug}
+                  {venues.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <h1 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+                  {currentVenue?.name ?? 'Khởi tạo cụm sân'}
+                </h1>
+              )}
+
+              {currentVenue?.slug && (
+                <Link
+                  to={`/v/${currentVenue.slug}`}
+                  className="hidden shrink-0 items-center rounded-full border border-turf-200 bg-turf-50 px-2.5 py-0.5 text-xs font-semibold text-turf-800 transition hover:bg-turf-100 sm:inline-flex"
+                >
+                  /v/{currentVenue.slug}
                 </Link>
               )}
             </div>
