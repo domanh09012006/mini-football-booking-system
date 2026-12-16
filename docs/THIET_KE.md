@@ -163,3 +163,8 @@ Câu của khách ─► IntentParser (Claude API) ─► JSON { date, startFrom
 2. Đặt `V1__init.sql` vào `backend/src/main/resources/db/migration/`, rồi chạy `.\gradlew.bat bootRun` trong thư mục `backend/` để Flyway tạo bảng.
 3. Làm `auth` (đăng ký, đăng nhập, JWT) trước, vì mọi API của chủ sân cần nó.
 4. Làm `common` (error handler, Clock) cùng lúc, để các module sau dùng chung.
+
+## 10. Việc cần xem lại khi deploy
+
+- **Header `Location` sau reverse proxy (Nginx / Load Balancer):** `POST /api/owner/venues` hiện tạo header `Location` bằng `ServletUriComponentsBuilder.fromCurrentRequest()`. Khi triển khai sau reverse proxy hoặc TLS terminator, cần cấu hình `server.forward-headers-strategy: framework` (hoặc `native`) trong `application.yml` và đảm bảo proxy truyền đúng `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-Port` (và chỉ tin cậy header từ IP proxy nội bộ) để `Location` trả về đúng domain/HTTPS công khai thay vì host nội bộ (`http://localhost:8080`).
+- **Trả `403 Forbidden` (không phải `404 Not Found`) cho cụm sân thuộc người khác:** `VenueAccessService.requireOwnedVenue` hiện phân biệt rõ cụm sân không tồn tại (`404`) và cụm sân thuộc chủ sân khác (`403`) để thuận tiện debug và phản ánh đúng ngữ nghĩa phân quyền cho người dùng đã đăng nhập. Đánh đổi là API tiết lộ sự tồn tại của `venueId` (dạng số tự tăng). Khi lên production, nếu cần chống dò ID tài nguyên (resource enumeration), cân nhắc chuyển sang trả `404` cho mọi `venueId` không thuộc sở hữu của người gọi hoặc thay bằng định danh khó đoán (UUID / ULID).
