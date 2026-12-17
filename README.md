@@ -165,6 +165,95 @@ Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($ve
   -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($updateBody))
 ```
 
+## Ví dụ gọi API quản lý sân, giờ mở cửa và bảo trì (T08–T09 — Windows PowerShell)
+
+Sử dụng `$headers` và `$venue.id` từ bước tạo cụm sân ở trên:
+
+```powershell
+# 1. Tạo sân mới (T08 — 201 Created + Location)
+$pitchBody = @{ name = "Sân 5A"; type = "FIVE" } | ConvertTo-Json
+$pitch = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/pitches" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($pitchBody))
+$pitch
+
+# 2. Danh sách sân của cụm (sắp theo tên, kèm upcomingBookings)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/pitches" -Headers $headers
+
+# 3. Cập nhật sân (tên, loại sân, trạng thái bật/tắt)
+$pitchUpdate = @{ name = "Sân 5A VIP"; type = "FIVE"; active = $true } | ConvertTo-Json
+Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/pitches/$($pitch.id)" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($pitchUpdate))
+
+# 4. Cấu hình giờ mở cửa 7 ngày trong tuần (T09 — hỗ trợ closeTime = "24:00")
+$hoursBody = @(
+  @{ weekday = 1; closed = $false; openTime = "06:00"; closeTime = "24:00" },
+  @{ weekday = 2; closed = $false; openTime = "06:00"; closeTime = "24:00" },
+  @{ weekday = 3; closed = $false; openTime = "06:00"; closeTime = "24:00" },
+  @{ weekday = 4; closed = $false; openTime = "06:00"; closeTime = "24:00" },
+  @{ weekday = 5; closed = $false; openTime = "06:00"; closeTime = "24:00" },
+  @{ weekday = 6; closed = $false; openTime = "05:30"; closeTime = "24:00" },
+  @{ weekday = 7; closed = $true;  openTime = $null;   closeTime = $null   }
+) | ConvertTo-Json
+Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/opening-hours" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($hoursBody))
+
+# 5. Đọc lại giờ mở cửa đủ 7 ngày
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/opening-hours" -Headers $headers
+
+# 6. Tạo lịch đóng sân / bảo trì cho một hoặc nhiều sân (ISO-8601 có offset +07:00)
+$closureBody = @{
+  pitchIds = @($pitch.id)
+  startAt  = "2027-01-15T08:00:00+07:00"
+  endAt    = "2027-01-15T12:00:00+07:00"
+  reason   = "Bảo dưỡng cỏ nhân tạo"
+} | ConvertTo-Json
+$closureRes = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/closures" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($closureBody))
+$closureRes
+
+# 7. Danh sách khoảng đóng sân đang hiệu lực (mặc định includePast=false) và xóa khoảng đóng sân (204)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/closures" -Headers $headers
+Invoke-RestMethod -Method Delete -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/closures/$($closureRes.closures[0].id)" -Headers $headers
+```
+
+## Ví dụ gọi API bảng giá và xem trước giá (T10 — Windows PowerShell)
+
+```powershell
+# 1. Tạo quy tắc giá mới (201 Created + Location; giá bội số 1.000đ, hỗ trợ endTime = "24:00")
+$ruleBody = @{
+  pitchType    = "FIVE"
+  weekdays     = @(1, 2, 3, 4, 5)
+  startTime    = "17:00"
+  endTime      = "22:00"
+  pricePerHour = 500000
+  label        = "Giờ cao điểm"
+} | ConvertTo-Json
+$rule = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($ruleBody))
+$rule
+
+# 2. Lấy danh sách quy tắc giá và kiểm tra độ phủ bảng giá so với giờ mở cửa
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules" -Headers $headers
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules/coverage" -Headers $headers
+
+# 3. Xem trước giá (price-quote) cho một lượt đặt 90 phút
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-quote?pitchType=FIVE&date=2026-12-14&startTime=18:00&durationMin=90" `
+  -Headers $headers
+
+# 4. Cập nhật và xóa quy tắc giá (204 No Content)
+$ruleUpdate = @{
+  pitchType    = "FIVE"
+  weekdays     = @(1, 2, 3, 4, 5)
+  startTime    = "17:00"
+  endTime      = "24:00"
+  pricePerHour = 550000
+  label        = "Cao điểm & đêm"
+} | ConvertTo-Json
+Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules/$($rule.id)" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($ruleUpdate))
+Invoke-RestMethod -Method Delete -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules/$($rule.id)" -Headers $headers
+```
+
 > **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
 
 ## Biến môi trường

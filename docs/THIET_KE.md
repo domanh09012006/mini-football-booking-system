@@ -62,10 +62,10 @@ Chi tiết trong `V1__init.sql` (đã chạy thử trên PostgreSQL 16). Các qu
 |---|---|
 | Lưu `start_at`, `end_at` kiểu `TIMESTAMPTZ` (UTC) | Tránh lỗi múi giờ; hiển thị theo `venues.timezone` |
 | `opening_hours`, `price_rules` lưu `TIME` theo giờ địa phương của cụm sân | "Mở cửa 6:00" luôn là 6:00 giờ Việt Nam |
-| `close_time` cho phép `24:00` | Sân đá đến nửa đêm |
+| `close_time` / `end_time` cho phép `24:00` (quy ước `TimeOfDay`) | Sân đá đến nửa đêm. Vì `java.time.LocalTime` không biểu diễn được `24:00`, backend dùng value object dùng chung `common.time.TimeOfDay` (lưu số phút `0..1440`) kết hợp Hibernate `TimeOfDayUserType` (đọc chuỗi `TIME` gốc từ PostgreSQL và ghi bằng `Types.OTHER` để lưu đúng `TIME '24:00:00'`, không biến thành `23:59` hay `00:00`). API nhận/trả `"HH:mm"`; `"24:00"` chỉ hợp lệ cho giờ kết thúc (`closeTime`/`endTime`) |
 | Exclusion constraint theo `pitch_id` + `tstzrange`, bỏ qua booking `CANCELLED` | Chặn trùng giờ kể cả khi 2 request song song; hủy xong đặt lại được |
 | Đặt sát nhau (19:30 kết thúc, 19:30 bắt đầu) hợp lệ | `tstzrange` mặc định nửa mở `[start, end)` |
-| Tiền lưu `INT` đồng | Không dùng số thực cho tiền |
+| Tiền lưu `INT` đồng & công thức tính giá (`PriceCalculator`) | Không dùng số thực cho tiền. `price_per_hour` là số nguyên `0..10.000.000` và **bắt buộc là bội số của 1.000đ** (cho phép `0` miễn phí). Thời lượng đặt/báo giá là bội số của 15 phút → mỗi đoạn tính `amount = price_per_hour * minutes / 60` bằng **số học số nguyên luôn chia hết** (không cần làm tròn, không sai số dấu phẩy động). Khung giờ nửa mở `[startTime, endTime)`, nối liền `17:00`/`17:00` hợp lệ, cấm chồng chéo cùng `venue` + `pitchType` + thứ (khóa pessimistic dòng `venues` khi tạo/sửa/xóa, tối đa 100 quy tắc/cụm) |
 | `cancel_token` ngẫu nhiên, `UNIQUE` | Khách hủy không cần tài khoản |
 | `seen_by_owner` | Chủ sân thấy lượt đặt mới (thay cho thông báo ngoài) |
 | `source`: ONLINE / PHONE / AI | Thống kê nguồn đặt |
@@ -73,7 +73,7 @@ Chi tiết trong `V1__init.sql` (đã chạy thử trên PostgreSQL 16). Các qu
 | `venues.slug` **khóa bất biến sau khi tạo** + danh sách dành riêng | Chuẩn hóa trim + chữ thường, khớp `^[a-z0-9]+(-[a-z0-9]+)*$` (3–60 ký tự), không đổi qua `PUT` để tránh gãy link `/v/{slug}` và mã QR đã in. Chặn trùng bằng `UNIQUE` DB (`venues_slug_key` → 409). Danh sách slug dành riêng (`VenueSlugs.RESERVED_SLUGS`): `admin`, `api`, `login`, `register`, `logout`, `owner`, `v`, `app`, `www`, `static`, `assets`, `docs`, `swagger-ui`, `v3`, `health`, `actuator`, `public`, `auth`, `dashboard`, `settings`, `help`, `support` |
 | Lịch cố định = nhiều booking cùng `series_id` | Mỗi buổi vẫn chịu constraint |
 
-Chưa làm ở V1 (có chủ đích): sân ghép cha-con, đặt cọc, tài khoản khách.
+Chưa làm ở V1 (có chủ đích): sân ghép cha-con, đặt cọc, tài khoản khách, **giá riêng cho ngày lễ/Tết** (bảng giá chỉ áp dụng theo thứ trong tuần 1..7 và khung giờ).
 
 ## 4. Thiết kế API
 
@@ -101,10 +101,20 @@ Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, 
 | GET | `/api/owner/venues/slug-available?slug=` | Kiểm tra slug khả dụng (`{ available, reason?: "TAKEN" \| "RESERVED" \| "INVALID" }`) |
 | GET | `/api/owner/venues/{id}` | Xem chi tiết cụm sân thuộc sở hữu của tôi (`404` nếu không tồn tại, `403` nếu không phải chủ) |
 | PUT | `/api/owner/venues/{id}` | Cập nhật thông tin và chính sách cụm sân (bỏ qua `slug` nếu gửi lên; slug không đổi sau khi tạo) |
-| CRUD | `/api/owner/venues/{id}/pitches` | Sân |
-| PUT | `/api/owner/venues/{id}/opening-hours` | Giờ mở cửa (cả tuần) |
-| CRUD | `/api/owner/venues/{id}/price-rules` | Bảng giá |
-| CRUD | `/api/owner/pitches/{id}/closures` | Bảo trì, đóng sân |
+| GET | `/api/owner/venues/{venueId}/pitches` | Danh sách sân của cụm (sắp theo tên), kèm `upcomingBookings` (booking `CONFIRMED` có `start_at > now`) |
+| POST | `/api/owner/venues/{venueId}/pitches` | Tạo sân mới (`201` + `Location`, mặc định `active = true`, tối đa 30 sân/cụm, tên không trùng không phân biệt hoa thường → `409`) |
+| PUT | `/api/owner/venues/{venueId}/pitches/{pitchId}` | Cập nhật tên, loại sân, trạng thái bật/tắt (đổi `type` khi còn booking tương lai → `409`; tắt sân vẫn cho phép, không tự hủy booking; không có `DELETE`) |
+| GET | `/api/owner/venues/{venueId}/opening-hours` | Luôn trả đủ 7 ngày (`weekday` 1..7, 1 = Thứ Hai); ngày không có bản ghi trả `closed = true`, giờ `null` |
+| PUT | `/api/owner/venues/{venueId}/opening-hours` | Thay thế toàn bộ 7 ngày trong 1 transaction; giờ theo bội số `slotStepMin`, `openTime < closeTime`, tối đa `24:00` |
+| GET | `/api/owner/venues/{venueId}/price-rules` | Danh sách quy tắc giá (sắp theo `pitchType`, thứ nhỏ nhất, `startTime`; `weekdays` đã sắp tăng dần) |
+| POST | `/api/owner/venues/{venueId}/price-rules` | Tạo quy tắc giá (`201` + `Location`, tối đa 100 quy tắc/cụm; chồng khung giờ → `409` kèm thông tin `conflict`) |
+| PUT | `/api/owner/venues/{venueId}/price-rules/{ruleId}` | Cập nhật quy tắc giá (không tính xung đột với chính nó; quy tắc cụm khác → `404`) |
+| DELETE | `/api/owner/venues/{venueId}/price-rules/{ruleId}` | Xóa quy tắc giá (`204`; không ảnh hưởng giá đã lưu ở `bookings.price`) |
+| GET | `/api/owner/venues/{venueId}/price-rules/coverage` | Kiểm tra khoảng giờ mở cửa chưa phủ giá theo loại sân đang `active` (`{ complete, gaps, notes }`; chưa cấu hình giờ mở cửa → `complete = true` kèm `notes`) |
+| GET | `/api/owner/venues/{venueId}/price-quote?pitchType=&date=&startTime=&durationMin=` | Xem trước giá theo múi giờ cụm (`durationMin` 15..480, bội số 15); thiếu giá vẫn trả `200` với `priceAvailable = false` và `missing` |
+| GET | `/api/owner/venues/{venueId}/closures?includePast=false` | Danh sách khoảng đóng sân/bảo trì (mặc định `end_at >= now`), sắp theo `startAt` |
+| POST | `/api/owner/venues/{venueId}/closures` | Tạo lịch đóng sân cho 1–30 sân thuộc cụm trong 1 transaction (`201`), trả thêm `conflictingBookings` theo từng sân, không tự hủy booking |
+| DELETE | `/api/owner/venues/{venueId}/closures/{closureId}` | Xóa khoảng đóng sân thuộc cụm (`204`; closure của cụm khác → `404`) |
 | GET | `/api/owner/venues/{id}/bookings?date=` | Dữ liệu cho lưới lịch |
 | POST | `/api/owner/venues/{id}/bookings` | Tạo lịch thủ công (source = PHONE) |
 | POST | `/api/owner/venues/{id}/booking-series` | Lịch cố định N tuần |
