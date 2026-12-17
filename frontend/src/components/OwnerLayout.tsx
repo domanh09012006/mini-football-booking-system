@@ -1,8 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useCurrentVenue } from '../hooks/useCurrentVenue';
+import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { formatPhoneDisplay } from '../utils/phone';
+import { ConfirmModal } from './ui/ConfirmModal';
 
 interface NavItem {
   to: string;
@@ -80,8 +82,11 @@ const NAV_ITEMS: NavItem[] = [
 export function OwnerLayout() {
   const { user, logout } = useAuth();
   const { venues, currentVenue, selectVenue, isLoading } = useCurrentVenue();
+  const { hasUnsavedChanges, setHasUnsavedChanges } = useUnsavedChanges();
   const navigate = useNavigate();
+  const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingNavPath, setPendingNavPath] = useState<string | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -95,8 +100,25 @@ export function OwnerLayout() {
   }, [mobileMenuOpen]);
 
   const handleLogout = () => {
+    setHasUnsavedChanges(false);
     logout();
     navigate('/login', { replace: true });
+  };
+
+  const handleNavClick = (event: MouseEvent<HTMLAnchorElement>, targetTo: string) => {
+    setMobileMenuOpen(false);
+    if (hasUnsavedChanges && location.pathname !== targetTo) {
+      event.preventDefault();
+      setPendingNavPath(targetTo);
+    }
+  };
+
+  const handleConfirmLeave = () => {
+    if (!pendingNavPath) return;
+    const next = pendingNavPath;
+    setPendingNavPath(null);
+    setHasUnsavedChanges(false);
+    navigate(next);
   };
 
   const formattedPhone = formatPhoneDisplay(user?.phone);
@@ -119,7 +141,7 @@ export function OwnerLayout() {
             key={item.to}
             to={item.to}
             end={item.end}
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={(e) => handleNavClick(e, item.to)}
             className={({ isActive }) =>
               `flex min-h-[44px] items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none ${
                 isActive
@@ -222,6 +244,7 @@ export function OwnerLayout() {
               {currentVenue?.slug && (
                 <Link
                   to={`/v/${currentVenue.slug}`}
+                  onClick={(e) => handleNavClick(e, `/v/${currentVenue.slug}`)}
                   className="hidden shrink-0 items-center rounded-full border border-turf-200 bg-turf-50 px-2.5 py-0.5 text-xs font-semibold text-turf-800 transition hover:bg-turf-100 sm:inline-flex"
                 >
                   /v/{currentVenue.slug}
@@ -251,6 +274,21 @@ export function OwnerLayout() {
           <Outlet />
         </main>
       </div>
+
+      <ConfirmModal
+        open={Boolean(pendingNavPath)}
+        title="Bạn có thay đổi chưa lưu"
+        description={
+          <p>
+            Trang hiện tại có thay đổi chưa được lưu. Nếu rời khỏi trang này, các chỉnh sửa chưa lưu sẽ bị mất.
+          </p>
+        }
+        confirmLabel="Rời trang"
+        cancelLabel="Ở lại tiếp tục chỉnh sửa"
+        danger
+        onConfirm={handleConfirmLeave}
+        onClose={() => setPendingNavPath(null)}
+      />
     </div>
   );
 }

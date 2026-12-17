@@ -164,9 +164,126 @@ export interface SimulatedBookingConfirmation {
   teamName: string;
 }
 
+export interface OwnerPitchResponse {
+  id: number;
+  name: string;
+  type: PitchType;
+  active: boolean;
+  upcomingBookings: number;
+}
+
+export interface CreatePitchPayload {
+  name: string;
+  type: PitchType;
+}
+
+export interface UpdatePitchPayload {
+  name: string;
+  type: PitchType;
+  active: boolean;
+}
+
+export interface OwnerOpeningHourItem {
+  weekday: number;
+  closed: boolean;
+  openTime: string | null;
+  closeTime: string | null;
+}
+
+export interface ClosureResponse {
+  id: number;
+  pitchId: number;
+  pitchName: string;
+  startAt: string;
+  endAt: string;
+  reason: string | null;
+}
+
+export interface CreateClosurePayload {
+  pitchIds: number[];
+  startAt: string;
+  endAt: string;
+  reason?: string | null;
+}
+
+export interface PitchBookingConflict {
+  pitchId: number;
+  pitchName: string;
+  count: number;
+}
+
+export interface CreateClosuresResponse {
+  closures: ClosureResponse[];
+  conflictingBookings: PitchBookingConflict[];
+  totalConflictingBookings: number;
+}
+
+export interface PriceRuleResponse {
+  id: number;
+  pitchType: PitchType;
+  weekdays: number[];
+  startTime: string;
+  endTime: string;
+  pricePerHour: number;
+  label: string | null;
+}
+
+export interface SavePriceRulePayload {
+  pitchType: PitchType;
+  weekdays: number[];
+  startTime: string;
+  endTime: string;
+  pricePerHour: number;
+  label?: string | null;
+}
+
+export interface PriceRuleConflictDetail {
+  id: number;
+  pitchType: PitchType;
+  commonWeekdays: number[];
+  startTime: string;
+  endTime: string;
+  label: string | null;
+}
+
+export interface CoverageGap {
+  pitchType: PitchType;
+  weekday: number;
+  from: string;
+  to: string;
+}
+
+export interface PriceCoverageResponse {
+  complete: boolean;
+  gaps: CoverageGap[];
+  notes: string[];
+}
+
+export interface PriceSegment {
+  from: string;
+  to: string;
+  minutes: number;
+  pricePerHour: number;
+  label: string | null;
+  amount: number;
+}
+
+export interface TimeGap {
+  from: string;
+  to: string;
+}
+
+export interface PriceQuoteResponse {
+  priceAvailable: boolean;
+  total: number | null;
+  segments: PriceSegment[];
+  missing: TimeGap[];
+}
+
 export interface ProblemDetailError {
   status?: number;
   title?: string;
   detail?: string;
   errors?: Record<string, string>;
+  conflict?: PriceRuleConflictDetail;
 }

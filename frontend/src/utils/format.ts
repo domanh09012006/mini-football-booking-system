@@ -40,7 +40,7 @@ const SOURCE_LABEL: Record<BookingSource, string> = {
 };
 
 export function formatVnd(amount: number): string {
-  return `${new Intl.NumberFormat('vi-VN').format(amount)} đ`;
+  return `${new Intl.NumberFormat('vi-VN').format(amount)}đ`;
 }
 
 export function formatTimeHm(raw: string, isEndOfDay = false): string {
@@ -57,6 +57,10 @@ export function formatWeekdays(weekdays: number[]): string {
   if (sorted.length === 5 && sorted.every((d, i) => d === i + 1)) return 'Thứ 2 – Thứ 6';
   if (sorted.length === 2 && sorted[0] === 6 && sorted[1] === 7) return 'Thứ 7 – Chủ nhật';
   return sorted.map((d) => WEEKDAY_SHORT[d] ?? `T${d}`).join(', ');
+}
+
+export function formatWeekdayShort(weekday: number): string {
+  return WEEKDAY_SHORT[weekday] ?? `T${weekday}`;
 }
 
 export function formatWeekdayFull(weekday: number): string {

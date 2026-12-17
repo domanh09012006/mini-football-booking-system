@@ -2,8 +2,8 @@ import { Navigate, Route, Routes } from 'react-router-dom';
 import { OwnerLayout } from './components/OwnerLayout';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { RequireVenue } from './components/RequireVenue';
-import { ComingSoonPage } from './pages/ComingSoonPage';
 import { LoginPage } from './pages/LoginPage';
+import { OwnerOpeningHoursPage } from './pages/OwnerOpeningHoursPage';
 import { OwnerPitchesPage } from './pages/OwnerPitchesPage';
 import { OwnerPricingPage } from './pages/OwnerPricingPage';
 import { OwnerSchedulePage } from './pages/OwnerSchedulePage';
@@ -26,15 +26,7 @@ export function App() {
           <Route element={<RequireVenue />}>
             <Route index element={<OwnerSchedulePage />} />
             <Route path="pitches" element={<OwnerPitchesPage />} />
-            <Route
-              path="opening-hours"
-              element={
-                <ComingSoonPage
-                  title="Giờ mở cửa & bảo trì"
-                  description="Cấu hình khung giờ mở cửa theo ngày trong tuần và các khoảng đóng sân bảo trì sẽ được triển khai ở giai đoạn tiếp theo."
-                />
-              }
-            />
+            <Route path="opening-hours" element={<OwnerOpeningHoursPage />} />
             <Route path="pricing" element={<OwnerPricingPage />} />
             <Route path="settings" element={<OwnerSettingsPage />} />
           </Route>

@@ -265,11 +265,11 @@ export function OwnerVenueCreatePage() {
                 </div>
                 <h3 className="mt-3 text-base font-bold text-slate-900">Thêm sân &amp; giờ mở cửa</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                  Khai báo các sân 5, sân 7, sân 11 và khung giờ hoạt động 7 ngày trong tuần (ví dụ 06:00 – 24:00).
+                  Sau khi tạo cụm sân, thêm các sân 5/7/11 và cài đặt giờ mở cửa 7 ngày trong tuần.
                 </p>
               </div>
               <span className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500">
-                Thực hiện sau Bước 1
+                Mở sau khi tạo cụm sân
               </span>
             </div>
 
@@ -283,11 +283,11 @@ export function OwnerVenueCreatePage() {
                 </div>
                 <h3 className="mt-3 text-base font-bold text-slate-900">Cấu hình bảng giá</h3>
                 <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                  Đặt đơn giá theo loại sân, ngày trong tuần và khung giờ thường / giờ cao điểm.
+                  Thiết lập đơn giá giờ thường / giờ cao điểm và kiểm tra độ phủ bảng giá.
                 </p>
               </div>
               <span className="mt-5 inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-500">
-                Thực hiện sau Bước 2
+                Mở sau khi tạo cụm sân
               </span>
             </div>
           </div>

@@ -4,9 +4,9 @@ import { EmptyState } from '../components/EmptyState';
 import { ErrorBanner } from '../components/ErrorBanner';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { StatusBadge } from '../components/StatusBadge';
-import { useOwnerBookings } from '../hooks/useOwnerData';
+import { VenueOnboardingCard } from '../components/VenueOnboardingCard';
+import { useOwnerBookings, useOwnerPitches } from '../hooks/useOwnerData';
 import { useCurrentVenue } from '../hooks/useCurrentVenue';
-import { usePublicVenue } from '../hooks/usePublicVenue';
 import type { BookingStatus, OwnerBookingDto, PitchDto } from '../types/api';
 import {
   formatBookingSource,
@@ -107,10 +107,10 @@ export function OwnerSchedulePage() {
   const [selectedDate, setSelectedDate] = useState(today);
 
   const { currentVenue } = useCurrentVenue();
-  const detailQuery = usePublicVenue(currentVenue?.slug);
+  const pitchesQuery = useOwnerPitches(currentVenue?.id);
   const bookingsQuery = useOwnerBookings(currentVenue?.id, selectedDate);
   const bookings = bookingsQuery.data ?? [];
-  const pitches = detailQuery.data?.pitches ?? [];
+  const pitches = pitchesQuery.data ?? [];
   const timeZone = currentVenue?.timezone ?? 'Asia/Ho_Chi_Minh';
 
   const { startCellMap, occupiedCells } = useMemo(
@@ -177,7 +177,7 @@ export function OwnerSchedulePage() {
       </div>
 
       {/* Bookings grid */}
-      {bookingsQuery.isLoading || detailQuery.isLoading ? (
+      {bookingsQuery.isLoading || pitchesQuery.isLoading ? (
         <LoadingSpinner label="Đang tải lịch đặt sân..." />
       ) : bookingsQuery.isError ? (
         <ErrorBanner
@@ -186,10 +186,7 @@ export function OwnerSchedulePage() {
           onRetry={() => bookingsQuery.refetch()}
         />
       ) : pitches.length === 0 ? (
-        <EmptyState
-          title="Cụm sân chưa có sân nào"
-          description="Cần ít nhất một sân để hiển thị lưới lịch theo ngày."
-        />
+        <VenueOnboardingCard venueId={currentVenue.id} venueName={currentVenue.name} />
       ) : (
         <>
           <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">

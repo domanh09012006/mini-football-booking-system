@@ -8,6 +8,7 @@ import { updateOwnerVenue } from '../api/owner';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { useToast } from '../components/ui/Toast';
+import { VenueOnboardingCard } from '../components/VenueOnboardingCard';
 import { useCurrentVenue } from '../hooks/useCurrentVenue';
 import {
   ALLOWED_SLOT_STEPS,
@@ -211,6 +212,13 @@ export function OwnerSettingsPage() {
           <span>+ Thêm cụm sân</span>
         </Link>
       </div>
+
+      {/* Post-creation 3-step onboarding checklist (auto-hides once all 3 steps are done) */}
+      <VenueOnboardingCard
+        venueId={currentVenue.id}
+        venueName={currentVenue.name}
+        compact
+      />
 
       {/* Stitch B6 2-Column Layout */}
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-3">

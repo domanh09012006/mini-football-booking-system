@@ -1,5 +1,5 @@
 import axios from 'axios';
-import type { ProblemDetailError } from '../types/api';
+import type { PriceRuleConflictDetail, ProblemDetailError } from '../types/api';
 
 export const AUTH_TOKEN_KEY = 'sanbong_jwt_token';
 export const AUTH_USER_KEY = 'sanbong_auth_user';
@@ -8,6 +8,7 @@ export interface ParsedApiError {
   status?: number;
   message: string;
   fieldErrors: Record<string, string>;
+  conflict?: PriceRuleConflictDetail;
   isNetworkError: boolean;
 }
 
@@ -75,8 +76,9 @@ export function parseApiError(
     if (status === 409) {
       return {
         status,
-        message: data?.detail || 'Dữ liệu đã tồn tại trong hệ thống',
+        message: data?.detail || 'Dữ liệu bị trùng hoặc xung đột trong hệ thống',
         fieldErrors,
+        conflict: data?.conflict,
         isNetworkError: false,
       };
     }

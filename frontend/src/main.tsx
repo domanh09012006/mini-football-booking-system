@@ -6,6 +6,7 @@ import { App } from './App';
 import { ToastProvider } from './components/ui/Toast';
 import { AuthProvider } from './hooks/useAuth';
 import { VenueProvider } from './hooks/useCurrentVenue';
+import { UnsavedChangesProvider } from './hooks/useUnsavedChanges';
 import './index.css';
 
 const queryClient = new QueryClient({
@@ -23,9 +24,11 @@ createRoot(document.getElementById('root')!).render(
       <BrowserRouter>
         <AuthProvider>
           <VenueProvider>
-            <ToastProvider>
-              <App />
-            </ToastProvider>
+            <UnsavedChangesProvider>
+              <ToastProvider>
+                <App />
+              </ToastProvider>
+            </UnsavedChangesProvider>
           </VenueProvider>
         </AuthProvider>
       </BrowserRouter>
