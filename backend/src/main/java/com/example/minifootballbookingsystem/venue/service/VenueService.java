@@ -216,10 +216,14 @@ public class VenueService {
     }
 
     private static PriceRuleDto toPriceRuleDto(PriceRule rule) {
+        List<Short> sortedWeekdays = rule.getWeekdays().stream()
+            .sorted()
+            .distinct()
+            .toList();
         return new PriceRuleDto(
             rule.getId(),
             rule.getPitchType(),
-            rule.getWeekdays(),
+            sortedWeekdays,
             rule.getStartTime(),
             rule.getEndTime(),
             rule.getPricePerHour(),

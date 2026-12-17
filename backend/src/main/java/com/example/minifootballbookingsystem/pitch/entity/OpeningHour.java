@@ -1,5 +1,7 @@
 package com.example.minifootballbookingsystem.pitch.entity;
 
+import com.example.minifootballbookingsystem.common.time.TimeOfDay;
+import com.example.minifootballbookingsystem.common.time.TimeOfDayUserType;
 import com.example.minifootballbookingsystem.venue.entity.Venue;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -10,7 +12,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import java.time.LocalTime;
+import org.hibernate.annotations.Type;
 
 /**
  * JPA entity mapped to the {@code opening_hours} table.
@@ -30,11 +32,13 @@ public class OpeningHour {
     @Column(nullable = false)
     private Short weekday;
 
+    @Type(TimeOfDayUserType.class)
     @Column(name = "open_time", nullable = false)
-    private LocalTime openTime;
+    private TimeOfDay openTime;
 
+    @Type(TimeOfDayUserType.class)
     @Column(name = "close_time", nullable = false)
-    private LocalTime closeTime;
+    private TimeOfDay closeTime;
 
     public OpeningHour() {
     }
@@ -59,19 +63,19 @@ public class OpeningHour {
         this.weekday = weekday;
     }
 
-    public LocalTime getOpenTime() {
+    public TimeOfDay getOpenTime() {
         return openTime;
     }
 
-    public void setOpenTime(LocalTime openTime) {
+    public void setOpenTime(TimeOfDay openTime) {
         this.openTime = openTime;
     }
 
-    public LocalTime getCloseTime() {
+    public TimeOfDay getCloseTime() {
         return closeTime;
     }
 
-    public void setCloseTime(LocalTime closeTime) {
+    public void setCloseTime(TimeOfDay closeTime) {
         this.closeTime = closeTime;
     }
 }

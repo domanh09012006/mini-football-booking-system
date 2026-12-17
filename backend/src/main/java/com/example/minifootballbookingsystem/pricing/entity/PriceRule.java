@@ -1,5 +1,7 @@
 package com.example.minifootballbookingsystem.pricing.entity;
 
+import com.example.minifootballbookingsystem.common.time.TimeOfDay;
+import com.example.minifootballbookingsystem.common.time.TimeOfDayUserType;
 import com.example.minifootballbookingsystem.pitch.entity.PitchType;
 import com.example.minifootballbookingsystem.venue.entity.Venue;
 import jakarta.persistence.Column;
@@ -13,9 +15,9 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import java.time.LocalTime;
 import java.util.List;
 import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.annotations.Type;
 import org.hibernate.type.SqlTypes;
 
 /**
@@ -41,11 +43,13 @@ public class PriceRule {
     @Column(name = "weekdays", columnDefinition = "smallint[]", nullable = false)
     private List<Short> weekdays;
 
+    @Type(TimeOfDayUserType.class)
     @Column(name = "start_time", nullable = false)
-    private LocalTime startTime;
+    private TimeOfDay startTime;
 
+    @Type(TimeOfDayUserType.class)
     @Column(name = "end_time", nullable = false)
-    private LocalTime endTime;
+    private TimeOfDay endTime;
 
     @Column(name = "price_per_hour", nullable = false)
     private Integer pricePerHour;
@@ -84,19 +88,19 @@ public class PriceRule {
         this.weekdays = weekdays;
     }
 
-    public LocalTime getStartTime() {
+    public TimeOfDay getStartTime() {
         return startTime;
     }
 
-    public void setStartTime(LocalTime startTime) {
+    public void setStartTime(TimeOfDay startTime) {
         this.startTime = startTime;
     }
 
-    public LocalTime getEndTime() {
+    public TimeOfDay getEndTime() {
         return endTime;
     }
 
-    public void setEndTime(LocalTime endTime) {
+    public void setEndTime(TimeOfDay endTime) {
         this.endTime = endTime;
     }
 

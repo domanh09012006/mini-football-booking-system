@@ -15,6 +15,7 @@ import com.example.minifootballbookingsystem.booking.entity.BookingSource;
 import com.example.minifootballbookingsystem.booking.entity.BookingStatus;
 import com.example.minifootballbookingsystem.booking.repository.BookingRepository;
 import com.example.minifootballbookingsystem.booking.service.BookingService;
+import com.example.minifootballbookingsystem.common.time.TimeOfDay;
 import com.example.minifootballbookingsystem.pitch.entity.Pitch;
 import com.example.minifootballbookingsystem.pitch.repository.PitchRepository;
 import com.example.minifootballbookingsystem.venue.dto.PublicVenueResponse;
@@ -23,7 +24,6 @@ import com.example.minifootballbookingsystem.venue.repository.VenueRepository;
 import com.example.minifootballbookingsystem.venue.service.VenueService;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -83,9 +83,10 @@ class MiniFootballBookingSystemApplicationTests {
         assertThat(venue.name()).isEqualTo("Sân Bóng Mini Demo");
         assertThat(venue.pitches()).hasSize(3);
         assertThat(venue.openingHours()).hasSize(7);
-        assertThat(venue.openingHours().getFirst().openTime()).isEqualTo(LocalTime.of(6, 0));
+        assertThat(venue.openingHours().getFirst().openTime()).isEqualTo(TimeOfDay.of(6, 0));
+        assertThat(venue.openingHours().getFirst().closeTime()).isEqualTo(TimeOfDay.END_OF_DAY);
         assertThat(venue.priceRules()).hasSize(12);
-        assertThat(venue.priceRules().getFirst().startTime()).isEqualTo(LocalTime.of(6, 0));
+        assertThat(venue.priceRules().getFirst().startTime()).isEqualTo(TimeOfDay.of(6, 0));
 
         LocalDate todayVn = LocalDate.now(ZoneId.of(venue.timezone()));
         List<OwnerBookingResponse> todayBookings =
