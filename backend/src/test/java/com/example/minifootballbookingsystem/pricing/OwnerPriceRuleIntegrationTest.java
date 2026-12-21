@@ -310,6 +310,34 @@ class OwnerPriceRuleIntegrationTest {
     }
 
     @Test
+    void updatePriceRuleOverlappingAnotherRuleReturns409WithConflictDetails() throws Exception {
+        Fixture f = createOwnerAndVenue("t10-put-overlap@sanbong.vn", "t10-put-overlap");
+
+        long rule1Id = createRuleApi(f.token(), f.venueId(), """
+            {"pitchType":"FIVE","weekdays":[1,2,3],"startTime":"06:00","endTime":"17:00","pricePerHour":300000,"label":"Giờ thường"}
+            """);
+        long rule2Id = createRuleApi(f.token(), f.venueId(), """
+            {"pitchType":"FIVE","weekdays":[1,2,3],"startTime":"17:00","endTime":"22:00","pricePerHour":500000,"label":"Giờ cao điểm"}
+            """);
+
+        mockMvc.perform(put("/api/owner/venues/{venueId}/price-rules/{ruleId}", f.venueId(), rule2Id)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"pitchType":"FIVE","weekdays":[1,2,3],"startTime":"16:00","endTime":"22:00","pricePerHour":500000,"label":"Sửa chồng"}
+                    """))
+            .andExpect(status().isConflict())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.status").value(409))
+            .andExpect(jsonPath("$.conflict.id").value(rule1Id))
+            .andExpect(jsonPath("$.conflict.commonWeekdays[0]").value(1))
+            .andExpect(jsonPath("$.conflict.commonWeekdays[1]").value(2))
+            .andExpect(jsonPath("$.conflict.commonWeekdays[2]").value(3))
+            .andExpect(jsonPath("$.conflict.startTime").value("06:00"))
+            .andExpect(jsonPath("$.conflict.endTime").value("17:00"));
+    }
+
+    @Test
     void crossVenueRuleIdReturns404ForPutAndDelete() throws Exception {
         Fixture owner = createOwnerAndVenue("t10-cross@sanbong.vn", "t10-cross-a");
         long venueBId = createVenueForToken(owner.token(), "Cụm B", "t10-cross-b");
@@ -369,6 +397,19 @@ class OwnerPriceRuleIntegrationTest {
 
         // Unauthenticated -> 401
         mockMvc.perform(get("/api/owner/venues/1/price-rules")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/owner/venues/1/price-rules")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"pitchType":"FIVE","weekdays":[1],"startTime":"06:00","endTime":"12:00","pricePerHour":300000}
+                    """))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/owner/venues/1/price-rules/1")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"pitchType":"FIVE","weekdays":[1],"startTime":"06:00","endTime":"12:00","pricePerHour":350000}
+                    """))
+            .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/owner/venues/1/price-rules/1")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/owner/venues/1/price-rules/coverage")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/owner/venues/1/price-quote")).andExpect(status().isUnauthorized());
     }
@@ -485,6 +526,63 @@ class OwnerPriceRuleIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errors.durationMin").isNotEmpty());
+    }
+
+    @Test
+    void priceQuoteValidatesStartTimeSlotStepAndDurationBounds() throws Exception {
+        Fixture f = createOwnerAndVenue("t10-quote-val@sanbong.vn", "t10-quote-val");
+        createRuleApi(f.token(), f.venueId(), """
+            {"pitchType":"FIVE","weekdays":[1],"startTime":"06:00","endTime":"17:00","pricePerHour":300000,"label":"Thường"}
+            """);
+        createRuleApi(f.token(), f.venueId(), """
+            {"pitchType":"FIVE","weekdays":[1],"startTime":"17:00","endTime":"22:00","pricePerHour":500000,"label":"Cao điểm"}
+            """);
+
+        // Odd minute startTime (previously triggered 500 via IllegalArgumentException in PriceCalculator) -> 400
+        mockMvc.perform(get("/api/owner/venues/{venueId}/price-quote", f.venueId())
+                .param("pitchType", "FIVE")
+                .param("date", "2026-12-14")
+                .param("startTime", "16:59")
+                .param("durationMin", "60")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.errors.startTime").isNotEmpty());
+
+        // Misaligned slot step (16:15 on slotStepMin=30 venue) -> 400
+        mockMvc.perform(get("/api/owner/venues/{venueId}/price-quote", f.venueId())
+                .param("pitchType", "FIVE")
+                .param("date", "2026-12-14")
+                .param("startTime", "16:15")
+                .param("durationMin", "60")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
+            .andExpect(status().isBadRequest())
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+            .andExpect(jsonPath("$.errors.startTime").isNotEmpty());
+
+        // Invalid durationMin: 20, 0, 500 -> 400
+        for (String badDuration : List.of("20", "0", "500")) {
+            mockMvc.perform(get("/api/owner/venues/{venueId}/price-quote", f.venueId())
+                    .param("pitchType", "FIVE")
+                    .param("date", "2026-12-14")
+                    .param("startTime", "16:30")
+                    .param("durationMin", badDuration)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.errors.durationMin").isNotEmpty());
+        }
+
+        // Valid startTime and duration -> 200
+        mockMvc.perform(get("/api/owner/venues/{venueId}/price-quote", f.venueId())
+                .param("pitchType", "FIVE")
+                .param("date", "2026-12-14")
+                .param("startTime", "16:30")
+                .param("durationMin", "90")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + f.token()))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.priceAvailable").value(true))
+            .andExpect(jsonPath("$.total").value(650000));
     }
 
     @Test

@@ -203,6 +203,7 @@ public class PriceRuleService {
             errors.put("date", "Ngày xem trước không được để trống");
         }
 
+        int slotStepMin = venue.getSlotStepMin();
         TimeOfDay startTime = null;
         if (startTimeRaw == null || startTimeRaw.isBlank()) {
             errors.put("startTime", "Giờ bắt đầu không được để trống");
@@ -210,6 +211,11 @@ public class PriceRuleService {
             Optional<TimeOfDay> parsed = TimeOfDay.tryParse(startTimeRaw);
             if (parsed.isEmpty() || parsed.get().isEndOfDay()) {
                 errors.put("startTime", "Giờ bắt đầu không hợp lệ (định dạng HH:mm, từ 00:00 đến 23:59)");
+            } else if (!parsed.get().isMultipleOf(slotStepMin)) {
+                errors.put(
+                    "startTime",
+                    "Giờ bắt đầu phải là bội số của bước khung giờ (" + slotStepMin + " phút)"
+                );
             } else {
                 startTime = parsed.get();
             }
