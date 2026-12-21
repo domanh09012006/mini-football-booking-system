@@ -13,10 +13,10 @@ import {
   formatDisplayDate,
   formatPitchType,
   formatVnd,
-  getLocalDateString,
   getZonedHm,
   shiftDateString,
 } from '../utils/format';
+import { getVnTodayDateString } from '../utils/vietnamTime';
 
 const START_HOUR = 6;
 const END_HOUR = 24;
@@ -103,7 +103,7 @@ function buildPitchGridMap(pitches: PitchDto[], bookings: OwnerBookingDto[], tim
 }
 
 export function OwnerSchedulePage() {
-  const today = useMemo(() => getLocalDateString(0), []);
+  const today = useMemo(() => getVnTodayDateString(0), []);
   const [selectedDate, setSelectedDate] = useState(today);
 
   const { currentVenue } = useCurrentVenue();

@@ -79,15 +79,6 @@ export function formatBookingSource(source: BookingSource): string {
   return SOURCE_LABEL[source] ?? source;
 }
 
-export function getLocalDateString(offsetDays = 0): string {
-  const now = new Date();
-  now.setDate(now.getDate() + offsetDays);
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 export function shiftDateString(dateStr: string, offsetDays: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));

@@ -52,7 +52,7 @@ export function OwnerPricingPage() {
   const slotStepMin = currentVenue?.slotStepMin ?? 30;
   const startTimeOptions = useMemo(() => generateTimeOptions(slotStepMin, false), [slotStepMin]);
   const endTimeOptions = useMemo(() => generateTimeOptions(slotStepMin, true), [slotStepMin]);
-  const quoteStartOptions = useMemo(() => generateTimeOptions(Math.min(slotStepMin, 30), false), [slotStepMin]);
+  const quoteStartOptions = startTimeOptions;
 
   // Queries & Mutations
   const rulesQuery = useOwnerPriceRules(currentVenue?.id);
@@ -67,8 +67,17 @@ export function OwnerPricingPage() {
   // Price Quote Preview state
   const [quotePitchType, setQuotePitchType] = useState<PitchType>('FIVE');
   const [quoteDate, setQuoteDate] = useState<string>(() => getVnTodayDateString(0));
-  const [quoteStartTime, setQuoteStartTime] = useState<string>('16:30');
+  const [quoteStartTime, setQuoteStartTime] = useState<string>(() =>
+    slotStepMin === 60 ? '16:00' : '16:30',
+  );
   const [quoteDurationMin, setQuoteDurationMin] = useState<number>(90);
+
+  // Keep quoteStartTime aligned with venue slotStepMin (backend requires multiple of slotStepMin)
+  useEffect(() => {
+    if (!startTimeOptions.includes(quoteStartTime)) {
+      setQuoteStartTime(startTimeOptions.includes('16:00') ? '16:00' : (startTimeOptions[0] ?? '06:00'));
+    }
+  }, [startTimeOptions, quoteStartTime]);
 
   const quoteQuery = useOwnerPriceQuote(currentVenue?.id, {
     pitchType: quotePitchType,

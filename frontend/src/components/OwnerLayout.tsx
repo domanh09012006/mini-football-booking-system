@@ -79,6 +79,11 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+type PendingLeaveAction =
+  | { type: 'navigate'; to: string }
+  | { type: 'logout' }
+  | { type: 'switchVenue'; venueId: number };
+
 export function OwnerLayout() {
   const { user, logout } = useAuth();
   const { venues, currentVenue, selectVenue, isLoading } = useCurrentVenue();
@@ -86,7 +91,7 @@ export function OwnerLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [pendingNavPath, setPendingNavPath] = useState<string | null>(null);
+  const [pendingLeave, setPendingLeave] = useState<PendingLeaveAction | null>(null);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -99,26 +104,50 @@ export function OwnerLayout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [mobileMenuOpen]);
 
-  const handleLogout = () => {
+  const performLogout = () => {
     setHasUnsavedChanges(false);
     logout();
     navigate('/login', { replace: true });
+  };
+
+  const handleLogout = () => {
+    if (hasUnsavedChanges) {
+      setPendingLeave({ type: 'logout' });
+      return;
+    }
+    performLogout();
+  };
+
+  const handleVenueChange = (nextVenueId: number) => {
+    if (currentVenue && nextVenueId === currentVenue.id) return;
+    if (hasUnsavedChanges) {
+      setPendingLeave({ type: 'switchVenue', venueId: nextVenueId });
+      return;
+    }
+    selectVenue(nextVenueId);
   };
 
   const handleNavClick = (event: MouseEvent<HTMLAnchorElement>, targetTo: string) => {
     setMobileMenuOpen(false);
     if (hasUnsavedChanges && location.pathname !== targetTo) {
       event.preventDefault();
-      setPendingNavPath(targetTo);
+      setPendingLeave({ type: 'navigate', to: targetTo });
     }
   };
 
   const handleConfirmLeave = () => {
-    if (!pendingNavPath) return;
-    const next = pendingNavPath;
-    setPendingNavPath(null);
+    if (!pendingLeave) return;
+    const action = pendingLeave;
+    setPendingLeave(null);
     setHasUnsavedChanges(false);
-    navigate(next);
+    if (action.type === 'navigate') {
+      navigate(action.to);
+    } else if (action.type === 'logout') {
+      logout();
+      navigate('/login', { replace: true });
+    } else if (action.type === 'switchVenue') {
+      selectVenue(action.venueId);
+    }
   };
 
   const formattedPhone = formatPhoneDisplay(user?.phone);
@@ -226,7 +255,7 @@ export function OwnerLayout() {
                 <select
                   aria-label="Chọn cụm sân đang quản lý"
                   value={currentVenue.id}
-                  onChange={(e) => selectVenue(Number(e.target.value))}
+                  onChange={(e) => handleVenueChange(Number(e.target.value))}
                   className="min-h-[44px] max-w-[220px] truncate rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-turf-700 focus:ring-2 focus:ring-turf-100 focus:outline-none sm:max-w-[280px]"
                 >
                   {venues.map((v) => (
@@ -276,18 +305,28 @@ export function OwnerLayout() {
       </div>
 
       <ConfirmModal
-        open={Boolean(pendingNavPath)}
+        open={Boolean(pendingLeave)}
         title="Bạn có thay đổi chưa lưu"
         description={
           <p>
-            Trang hiện tại có thay đổi chưa được lưu. Nếu rời khỏi trang này, các chỉnh sửa chưa lưu sẽ bị mất.
+            {pendingLeave?.type === 'logout'
+              ? 'Trang hiện tại có thay đổi chưa được lưu. Nếu đăng xuất ngay bây giờ, các chỉnh sửa chưa lưu sẽ bị mất.'
+              : pendingLeave?.type === 'switchVenue'
+                ? 'Trang hiện tại có thay đổi chưa được lưu. Nếu chuyển sang cụm sân khác, các chỉnh sửa chưa lưu sẽ bị mất.'
+                : 'Trang hiện tại có thay đổi chưa được lưu. Nếu rời khỏi trang này, các chỉnh sửa chưa lưu sẽ bị mất.'}
           </p>
         }
-        confirmLabel="Rời trang"
+        confirmLabel={
+          pendingLeave?.type === 'logout'
+            ? 'Vẫn đăng xuất'
+            : pendingLeave?.type === 'switchVenue'
+              ? 'Vẫn chuyển cụm sân'
+              : 'Rời trang'
+        }
         cancelLabel="Ở lại tiếp tục chỉnh sửa"
         danger
         onConfirm={handleConfirmLeave}
-        onClose={() => setPendingNavPath(null)}
+        onClose={() => setPendingLeave(null)}
       />
     </div>
   );
