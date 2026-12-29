@@ -1,13 +1,16 @@
 package com.example.minifootballbookingsystem.booking.service;
 
+import com.example.minifootballbookingsystem.booking.dto.CancelBlockedReason;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingRequest;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse.PitchInfo;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse.VenueInfo;
 import com.example.minifootballbookingsystem.booking.dto.OwnerBookingResponse;
+import com.example.minifootballbookingsystem.booking.dto.PublicBookingDetailResponse;
 import com.example.minifootballbookingsystem.booking.entity.Booking;
 import com.example.minifootballbookingsystem.booking.entity.BookingSource;
 import com.example.minifootballbookingsystem.booking.entity.BookingStatus;
+import com.example.minifootballbookingsystem.booking.exception.CancelDeadlinePassedException;
 import com.example.minifootballbookingsystem.booking.repository.BookingRepository;
 import com.example.minifootballbookingsystem.common.exception.ConflictException;
 import com.example.minifootballbookingsystem.common.exception.FieldValidationException;
@@ -42,6 +45,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,10 +59,15 @@ public class BookingService {
     public static final String OVERLAP_BOOKING_MESSAGE = "Khung giờ vừa có người đặt, vui lòng chọn giờ khác";
     public static final String OVERLAP_CLOSURE_MESSAGE = "Sân đang đóng hoặc bảo trì vào khung giờ này";
     public static final String PRICE_NOT_AVAILABLE_MESSAGE = "Khung giờ này chưa có giá, vui lòng liên hệ sân";
+    public static final String BOOKING_NOT_FOUND_MESSAGE = "Không tìm thấy lượt đặt sân";
+    public static final String BOOKING_NOT_CANCELLABLE_MESSAGE = "Lượt đặt này không thể hủy";
+    public static final String CANCEL_DEADLINE_PASSED_MESSAGE = "Đã quá hạn hủy. Vui lòng liên hệ sân";
 
     private static final Set<Integer> ALLOWED_DURATIONS = Set.of(60, 90, 120);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int CANCEL_TOKEN_BYTES = 32;
+    /** Cho phép cả token 43 ký tự từ SecureRandom lẫn token seed demo-token-* trong V2. */
+    private static final Pattern CANCEL_TOKEN_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{16,64}$");
 
     private final VenueAccessService venueAccessService;
     private final VenueRepository venueRepository;
@@ -290,6 +299,118 @@ public class BookingService {
         byte[] bytes = new byte[CANCEL_TOKEN_BYTES];
         SECURE_RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /**
+     * Xem chi tiết lượt đặt sân qua {@code cancelToken} (không cần đăng nhập).
+     *
+     * <p>Không ghi log {@code cancelToken}, tên khách hoặc số điện thoại.
+     * Token sai định dạng hoặc không tồn tại đều trả cùng thông báo 404.
+     */
+    @Transactional(readOnly = true)
+    public PublicBookingDetailResponse getPublicBookingByToken(String cancelToken) {
+        if (!isValidCancelTokenFormat(cancelToken)) {
+            throw new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE);
+        }
+        Booking booking = bookingRepository.findByCancelTokenWithVenueAndPitch(cancelToken)
+            .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
+        return toPublicBookingDetailResponse(booking, Instant.now(clock));
+    }
+
+    /**
+     * Hủy lượt đặt sân qua {@code cancelToken} với khóa hàng bi quan ({@code SELECT ... FOR UPDATE})
+     * chỉ trên bảng {@code bookings} để tránh đua với việc chủ sân đổi trạng thái.
+     *
+     * <p>Idempotent khi trạng thái đã là {@code CANCELLED}. Không ghi log {@code cancelToken},
+     * tên khách hoặc số điện thoại.
+     */
+    @Transactional
+    public PublicBookingDetailResponse cancelPublicBooking(String cancelToken) {
+        if (!isValidCancelTokenFormat(cancelToken)) {
+            throw new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE);
+        }
+        Booking booking = bookingRepository.findByCancelTokenForUpdate(cancelToken)
+            .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
+
+        Instant now = Instant.now(clock);
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            return toPublicBookingDetailResponse(booking, now);
+        }
+        if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            throw new ConflictException(BOOKING_NOT_CANCELLABLE_MESSAGE);
+        }
+
+        Venue venue = booking.getVenue();
+        Instant cancelDeadline = booking.getStartAt().minus(Duration.ofHours(venue.getCancelBeforeHours()));
+        if (now.isAfter(cancelDeadline)) {
+            throw new CancelDeadlinePassedException(CANCEL_DEADLINE_PASSED_MESSAGE, venue.getPhone());
+        }
+
+        booking.setStatus(BookingStatus.CANCELLED);
+        booking.setSeenByOwner(Boolean.FALSE);
+        bookingRepository.saveAndFlush(booking);
+
+        return toPublicBookingDetailResponse(booking, now);
+    }
+
+    private static boolean isValidCancelTokenFormat(String cancelToken) {
+        return cancelToken != null && CANCEL_TOKEN_PATTERN.matcher(cancelToken).matches();
+    }
+
+    private static PublicBookingDetailResponse toPublicBookingDetailResponse(Booking booking, Instant now) {
+        Venue venue = booking.getVenue();
+        Pitch pitch = booking.getPitch();
+        ZoneId zoneId = ZoneId.of(venue.getTimezone());
+        Instant startAt = booking.getStartAt();
+        Instant endAt = booking.getEndAt();
+        ZonedDateTime startZdt = startAt.atZone(zoneId);
+        LocalDate bookingDate = startZdt.toLocalDate();
+        Instant dayEnd = bookingDate.plusDays(1).atStartOfDay(zoneId).toInstant();
+
+        TimeOfDay startTime = TimeOfDay.fromLocalTime(startZdt.toLocalTime());
+        TimeOfDay endTime = endAt.equals(dayEnd)
+            ? TimeOfDay.END_OF_DAY
+            : TimeOfDay.fromLocalTime(endAt.atZone(zoneId).toLocalTime());
+        int durationMin = Math.toIntExact(Duration.between(startAt, endAt).toMinutes());
+        Instant cancelDeadline = startAt.minus(Duration.ofHours(venue.getCancelBeforeHours()));
+
+        boolean canCancel;
+        CancelBlockedReason cancelBlockedReason;
+        if (booking.getStatus() == BookingStatus.CANCELLED) {
+            canCancel = false;
+            cancelBlockedReason = CancelBlockedReason.ALREADY_CANCELLED;
+        } else if (booking.getStatus() != BookingStatus.CONFIRMED) {
+            canCancel = false;
+            cancelBlockedReason = CancelBlockedReason.NOT_CANCELLABLE;
+        } else if (now.isAfter(cancelDeadline)) {
+            canCancel = false;
+            cancelBlockedReason = CancelBlockedReason.DEADLINE_PASSED;
+        } else {
+            canCancel = true;
+            cancelBlockedReason = null;
+        }
+
+        return new PublicBookingDetailResponse(
+            booking.getStatus(),
+            new PublicBookingDetailResponse.VenueInfo(
+                venue.getName(),
+                venue.getAddress(),
+                venue.getPhone(),
+                venue.getSlug()
+            ),
+            new PublicBookingDetailResponse.PitchInfo(pitch.getName(), pitch.getType()),
+            startTime,
+            endTime,
+            startAt,
+            endAt,
+            durationMin,
+            booking.getPrice(),
+            booking.getCustomerName(),
+            booking.getTeamName(),
+            cancelDeadline,
+            canCancel,
+            cancelBlockedReason
+        );
     }
 
     private static PriceRuleSpec toPriceRuleSpec(PriceRule rule) {

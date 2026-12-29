@@ -1,5 +1,6 @@
 package com.example.minifootballbookingsystem.common.exception;
 
+import com.example.minifootballbookingsystem.booking.exception.CancelDeadlinePassedException;
 import com.example.minifootballbookingsystem.pricing.calculator.PriceConfigurationException;
 import com.example.minifootballbookingsystem.pricing.exception.PriceRuleOverlapException;
 import com.example.minifootballbookingsystem.venue.util.VenueSlugs;
@@ -160,6 +161,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     public ProblemDetail handleConflict(ConflictException ex) {
         return buildProblem(HttpStatus.CONFLICT, "Xung đột dữ liệu", ex.getMessage());
+    }
+
+    @ExceptionHandler(CancelDeadlinePassedException.class)
+    public ProblemDetail handleCancelDeadlinePassed(CancelDeadlinePassedException ex) {
+        ProblemDetail problem = buildProblem(HttpStatus.CONFLICT, "Đã quá hạn hủy", ex.getMessage());
+        if (ex.getVenuePhone() != null) {
+            problem.setProperty("venuePhone", ex.getVenuePhone());
+        }
+        return problem;
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)

@@ -2,10 +2,13 @@ package com.example.minifootballbookingsystem.booking.repository;
 
 import com.example.minifootballbookingsystem.booking.entity.Booking;
 import com.example.minifootballbookingsystem.booking.entity.BookingStatus;
+import jakarta.persistence.LockModeType;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,6 +16,25 @@ import org.springframework.data.repository.query.Param;
  * Repository for {@link Booking} entities.
  */
 public interface BookingRepository extends JpaRepository<Booking, Long> {
+
+    Optional<Booking> findByCancelToken(String cancelToken);
+
+    @Query("""
+        SELECT b FROM Booking b
+        JOIN FETCH b.venue v
+        JOIN FETCH b.pitch p
+        WHERE b.cancelToken = :cancelToken
+        """)
+    Optional<Booking> findByCancelTokenWithVenueAndPitch(@Param("cancelToken") String cancelToken);
+
+    /**
+     * Acquires a PostgreSQL {@code SELECT ... FOR UPDATE} lock on the booking row only
+     * (without joining venue/pitch) so public cancellation cannot race with owner status updates
+     * or contend with unrelated pitch/venue row locks.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.cancelToken = :cancelToken")
+    Optional<Booking> findByCancelTokenForUpdate(@Param("cancelToken") String cancelToken);
 
     @Query("""
         SELECT b FROM Booking b
