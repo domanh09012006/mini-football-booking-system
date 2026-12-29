@@ -9,6 +9,7 @@ export interface ParsedApiError {
   message: string;
   fieldErrors: Record<string, string>;
   conflict?: PriceRuleConflictDetail;
+  venuePhone?: string;
   isNetworkError: boolean;
 }
 
@@ -79,6 +80,7 @@ export function parseApiError(
         message: data?.detail || 'Dữ liệu bị trùng hoặc xung đột trong hệ thống',
         fieldErrors,
         conflict: data?.conflict,
+        venuePhone: data?.venuePhone,
         isNetworkError: false,
       };
     }

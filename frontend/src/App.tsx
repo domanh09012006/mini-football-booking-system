@@ -9,6 +9,7 @@ import { OwnerPricingPage } from './pages/OwnerPricingPage';
 import { OwnerSchedulePage } from './pages/OwnerSchedulePage';
 import { OwnerSettingsPage } from './pages/OwnerSettingsPage';
 import { OwnerVenueCreatePage } from './pages/OwnerVenueCreatePage';
+import { PublicBookingDetailPage } from './pages/PublicBookingDetailPage';
 import { PublicVenuePage } from './pages/PublicVenuePage';
 import { RegisterPage } from './pages/RegisterPage';
 
@@ -17,6 +18,7 @@ export function App() {
     <Routes>
       <Route path="/" element={<Navigate to="/v/san-demo" replace />} />
       <Route path="/v/:slug" element={<PublicVenuePage />} />
+      <Route path="/bookings/:cancelToken" element={<PublicBookingDetailPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
 

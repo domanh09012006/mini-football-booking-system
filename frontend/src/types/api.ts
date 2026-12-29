@@ -126,42 +126,91 @@ export interface OwnerBookingDto {
   createdAt: string;
 }
 
-export interface AvailableSlotMock {
-  id: string;
+export interface AvailabilityVenueSummary {
+  name: string;
+  slug: string;
+  timezone: string;
+  slotStepMin: number;
+}
+
+export interface AvailableSlot {
   startTime: string;
   endTime: string;
-  durationMin: number;
+  startAt: string;
+  endAt: string;
   price: number;
 }
 
-export interface PitchAvailabilityMock {
+export interface PitchAvailability {
   pitchId: number;
-  pitchName: string;
-  pitchType: PitchType;
-  slots: AvailableSlotMock[];
+  name: string;
+  type: PitchType;
+  slots: AvailableSlot[];
 }
 
-export interface AvailabilityMockResult {
+export interface AvailabilityResponse {
+  venue: AvailabilityVenueSummary;
   date: string;
   durationMin: number;
-  isMock: true;
-  pitches: PitchAvailabilityMock[];
+  pitches: PitchAvailability[];
 }
 
-export interface SimulatedBookingConfirmation {
-  mockCode: string;
-  venueName: string;
-  venuePhone: string | null;
-  pitchName: string;
-  pitchType: PitchType;
-  date: string;
+export interface CreatePublicBookingPayload {
+  pitchId: number;
+  startAt: string;
+  durationMin: number;
+  customerName: string;
+  phone: string;
+  teamName?: string | null;
+}
+
+export interface CreatePublicBookingResponse {
+  cancelToken: string;
+  status: BookingStatus;
+  venue: {
+    name: string;
+    slug: string;
+  };
+  pitch: {
+    name: string;
+    type: PitchType;
+  };
   startTime: string;
   endTime: string;
+  startAt: string;
+  endAt: string;
   durationMin: number;
   price: number;
   customerName: string;
-  phone: string;
-  teamName: string;
+  teamName: string | null;
+  cancelDeadline: string;
+}
+
+export type CancelBlockedReason = 'ALREADY_CANCELLED' | 'DEADLINE_PASSED' | 'NOT_CANCELLABLE';
+
+export interface PublicBookingDetailResponse {
+  status: BookingStatus;
+  venue: {
+    name: string;
+    address: string | null;
+    phone: string | null;
+    slug: string;
+  };
+  pitch: {
+    name: string;
+    type: PitchType;
+  };
+  startTime: string;
+  endTime: string;
+  startAt: string;
+  endAt: string;
+  durationMin: number;
+  price: number;
+  customerName: string;
+  teamName: string | null;
+  cancelDeadline: string;
+  canCancel: boolean;
+  cancelBlockedReason: CancelBlockedReason | null;
 }
 
 export interface OwnerPitchResponse {
@@ -286,4 +335,5 @@ export interface ProblemDetailError {
   detail?: string;
   errors?: Record<string, string>;
   conflict?: PriceRuleConflictDetail;
+  venuePhone?: string;
 }

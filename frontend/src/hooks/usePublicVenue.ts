@@ -1,6 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
-import { getAvailability, getPublicVenue } from '../api/publicVenue';
-import type { PitchDto, PitchType, PriceRuleDto } from '../types/api';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  cancelPublicBookingByToken,
+  createPublicBooking,
+  getPublicAvailability,
+  getPublicBookingByToken,
+  getPublicVenue,
+} from '../api/publicVenue';
+import type { CreatePublicBookingPayload, PitchType } from '../types/api';
 
 export function usePublicVenue(slug: string | undefined) {
   return useQuery({
@@ -10,26 +16,51 @@ export function usePublicVenue(slug: string | undefined) {
   });
 }
 
-export function useMockAvailability(params: {
+export function usePublicAvailability(params: {
   slug: string | undefined;
   date: string;
   durationMin: number;
-  pitchType: PitchType | 'ALL';
-  pitches: PitchDto[] | undefined;
-  priceRules: PriceRuleDto[] | undefined;
+  pitchType?: PitchType;
+  enabled?: boolean;
 }) {
-  const { slug, date, durationMin, pitchType, pitches, priceRules } = params;
+  const { slug, date, durationMin, pitchType, enabled = true } = params;
   return useQuery({
-    queryKey: ['mock-availability', slug, date, durationMin, pitchType],
+    queryKey: ['public-availability', slug, date, durationMin, pitchType ?? 'ALL'],
     queryFn: () =>
-      getAvailability({
+      getPublicAvailability({
         slug: slug!,
         date,
         durationMin,
         pitchType,
-        pitches: pitches ?? [],
-        priceRules: priceRules ?? [],
       }),
-    enabled: Boolean(slug && date && pitches),
+    enabled: Boolean(slug && date && durationMin && enabled),
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+}
+
+export function useCreatePublicBooking(slug: string | undefined) {
+  return useMutation({
+    mutationFn: (payload: CreatePublicBookingPayload) => createPublicBooking(slug!, payload),
+  });
+}
+
+export function usePublicBookingDetail(cancelToken: string | undefined) {
+  return useQuery({
+    queryKey: ['public-booking', cancelToken],
+    queryFn: () => getPublicBookingByToken(cancelToken!),
+    enabled: Boolean(cancelToken),
+    retry: false,
+  });
+}
+
+export function useCancelPublicBooking(cancelToken: string | undefined) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => cancelPublicBookingByToken(cancelToken!),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(['public-booking', cancelToken], updated);
+      void queryClient.invalidateQueries({ queryKey: ['public-availability'] });
+    },
   });
 }

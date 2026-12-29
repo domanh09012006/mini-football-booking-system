@@ -1,3 +1,5 @@
+import type { PitchType, PriceRuleDto } from '../types/api';
+
 export const VN_TIMEZONE = 'Asia/Ho_Chi_Minh';
 export const VN_UTC_OFFSET = '+07:00';
 
@@ -139,4 +141,95 @@ export function isPeakPriceLabel(label: string | null | undefined): boolean {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
   return normalized.includes('cao diem');
+}
+
+const ISO_WEEKDAY_VI: Record<number, string> = {
+  1: 'Thứ Hai',
+  2: 'Thứ Ba',
+  3: 'Thứ Tư',
+  4: 'Thứ Năm',
+  5: 'Thứ Sáu',
+  6: 'Thứ Bảy',
+  7: 'Chủ nhật',
+};
+
+/**
+ * Computes ISO weekday (1 = Monday .. 7 = Sunday) directly from a YYYY-MM-DD calendar date
+ * independent of the browser's local timezone.
+ */
+export function getIsoWeekdayFromDateStr(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const utcDay = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  return utcDay === 0 ? 7 : utcDay;
+}
+
+/**
+ * Formats a YYYY-MM-DD date string as "Thứ Ba, 05/01".
+ */
+export function formatVnWeekdayDate(dateStr: string): string {
+  const [, m, d] = dateStr.split('-');
+  if (!m || !d) return dateStr;
+  const weekday = ISO_WEEKDAY_VI[getIsoWeekdayFromDateStr(dateStr)] ?? '';
+  return `${weekday}, ${d}/${m}`;
+}
+
+/**
+ * Returns short Vietnamese chip labels for a YYYY-MM-DD date relative to Vietnam "today".
+ */
+export function formatVnDateChip(
+  dateStr: string,
+  todayStr: string,
+): { weekdayLabel: string; shortDate: string; isToday: boolean } {
+  const [, m, d] = dateStr.split('-');
+  const isToday = dateStr === todayStr;
+  const weekdayLabel = isToday
+    ? 'Hôm nay'
+    : (ISO_WEEKDAY_VI[getIsoWeekdayFromDateStr(dateStr)] ?? '');
+  return {
+    weekdayLabel,
+    shortDate: m && d ? `${d}/${m}` : dateStr,
+    isToday,
+  };
+}
+
+/**
+ * Checks whether a slot overlaps any venue price rule whose label explicitly marks peak hours.
+ * Returns false when no rule label indicates peak hours (never fabricates peak badges).
+ */
+export function isSlotPeak(
+  pitchType: PitchType,
+  dateStr: string,
+  startTime: string,
+  endTime: string,
+  priceRules: PriceRuleDto[],
+): boolean {
+  if (!priceRules.length) return false;
+  const weekday = getIsoWeekdayFromDateStr(dateStr);
+  const slotStart = timeHmToMinutes(startTime);
+  const slotEnd = endTime === '24:00' ? 24 * 60 : timeHmToMinutes(endTime);
+
+  return priceRules.some((rule) => {
+    if (rule.pitchType !== pitchType) return false;
+    if (!rule.weekdays.includes(weekday)) return false;
+    if (!isPeakPriceLabel(rule.label)) return false;
+    const ruleStart = timeHmToMinutes(rule.startTime);
+    const ruleEnd = rule.endTime === '24:00' ? 24 * 60 : timeHmToMinutes(rule.endTime);
+    return slotStart < ruleEnd && ruleStart < slotEnd;
+  });
+}
+
+/**
+ * Formats an ISO-8601 booking start instant as "Thứ Ba, 05/01" in fixed Vietnam time (+07:00).
+ */
+export function formatVnBookingDateFromIso(isoInstant: string): string {
+  const p = getVnDateParts(isoInstant);
+  return `${p.weekdayLabel}, ${p.day}/${p.month}`;
+}
+
+/**
+ * Formats an ISO-8601 cancellation deadline as "18:00 Thứ Hai 04/01" in fixed Vietnam time (+07:00).
+ */
+export function formatVnCancelDeadline(isoInstant: string): string {
+  const p = getVnDateParts(isoInstant);
+  return `${p.hour}:${p.minute} ${p.weekdayLabel} ${p.day}/${p.month}`;
 }
