@@ -85,7 +85,7 @@ Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, 
 |---|---|---|
 | GET | `/api/public/venues/{slug}` | Thông tin cụm sân, các sân, chính sách, bảng giá |
 | GET | `/api/public/venues/{slug}/availability?date=&durationMin=&pitchType=` | Giờ trống kèm giá theo từng sân `active` (`date` định dạng `YYYY-MM-DD`, từ hôm nay theo múi giờ cụm đến `today + maxAdvanceDays`; `durationMin` chỉ `60`/`90`/`120` và chia hết cho `slotStepMin`; `pitchType` tùy chọn). Trả `{ venue: { name, slug, timezone, slotStepMin }, date, durationMin, pitches: [{ pitchId, name, type, slots: [{ startTime, endTime, startAt, endAt, price }] }] }` (`startTime`/`endTime` là `"HH:mm"`, có `"24:00"`, `startAt`/`endAt` ISO-8601 UTC; không lộ thông tin khách, `ownerId`, id booking hay lý do closure) |
-| POST | `/api/public/venues/{slug}/bookings` | Đặt sân (tên, SĐT, tên đội, sân, giờ, thời lượng) |
+| POST | `/api/public/venues/{slug}/bookings` | Đặt sân công khai: `{ pitchId, startAt, durationMin, customerName, phone, teamName? }` (bỏ qua mọi trường giá/trạng thái/nguồn/owner/venue client gửi). Trả `201 Created` + header `Location: /api/public/bookings/{cancelToken}` + `{ cancelToken, status, venue: { name, slug }, pitch: { name, type }, startTime, endTime, startAt, endAt, durationMin, price, customerName, teamName, cancelDeadline }` (không trả id booking, SĐT hay `ownerId`) |
 | GET | `/api/public/bookings/{cancelToken}` | Xem lượt đặt |
 | POST | `/api/public/bookings/{cancelToken}/cancel` | Hủy (kiểm tra hạn hủy) |
 | POST | `/api/public/venues/{slug}/ai/suggest` | Câu tự nhiên → gợi ý giờ |
@@ -125,12 +125,15 @@ Mã lỗi: `400` dữ liệu sai, `401` chưa đăng nhập, `403` không phải
 
 ## 5. Luồng chính: tạo booking
 
-1. Tìm venue theo slug; sân phải `active` và thuộc venue.
-2. Kiểm tra: nằm trong giờ mở cửa, không đè closure, thỏa đặt trước tối thiểu/tối đa, thời lượng hợp lệ (bội của `slot_step_min`).
-3. Kiểm tra giới hạn lượt chờ của SĐT (`max_pending_per_phone`).
-4. `PriceCalculator` tính giá, chia lượt đặt theo từng đoạn rơi vào rule giá nào.
-5. `INSERT` booking trong một transaction. Nếu vi phạm `no_overlapping_bookings` → trả `409` "Khung giờ vừa có người đặt, vui lòng chọn giờ khác".
-6. Trả về mã `cancel_token` và tóm tắt lượt đặt.
+`POST /api/public/venues/{slug}/bookings` (không cần đăng nhập) thực thi trong **một transaction** theo đúng thứ tự:
+1. Tìm `venue` theo `slug` (thiếu → `404`). Tìm sân thuộc `venue` và `active = true` bằng **khóa bi quan theo từng sân** (`PitchRepository.findByIdAndVenueIdForUpdate`, `SELECT ... FOR UPDATE`; thiếu, thuộc cụm khác, hoặc đã tắt đều → `404` cùng thông báo để không lộ sự tồn tại). Khóa chỉ ở phạm vi từng `pitch_id` nên các sân khác nhau vẫn chạy song song hoàn toàn, đồng thời loại bỏ deadlock GiST (`40P01`) trên PostgreSQL 16 khi nhiều giao dịch cùng chèn khung giờ chồng nhau trên một sân.
+2. Validate cấu trúc (`400` `ProblemDetail` gắn lỗi theo từng trường): `durationMin` ∈ `{60, 90, 120}` và chia hết cho `slotStepMin`; `startAt` không ở quá khứ, `>= now + minNoticeMin`, không vượt `maxAdvanceDays` theo múi giờ cụm (dùng bean `Clock`), không rơi vào ngày nghỉ (thông báo riêng), nằm gọn trong `[openTime, closeTime]` (hỗ trợ `24:00`), chẵn giây/nano giây và cách `openTime` một bội số `slotStepMin`.
+3. Kiểm tra chồng lấn nửa mở `[startAt, endAt)` (chạm sát hợp lệ): đè `closures` → `409` *"Sân đang đóng hoặc bảo trì vào khung giờ này"*; đè booking khác `CANCELLED` → `409` *"Khung giờ vừa có người đặt, vui lòng chọn giờ khác"*.
+4. Gọi `PriceCalculator` với `price_rules` của cụm và loại sân (không nhận giá từ client); nếu `PriceNotAvailableException` → `409` *"Khung giờ này chưa có giá, vui lòng liên hệ sân"*. Giá lưu cố định vào `bookings.price`.
+5. Giới hạn lượt chờ theo SĐT đã chuẩn hóa (`PhoneNumbers.normalize`): đếm booking cùng `venue`, `phone`, `status = CONFIRMED`, `start_at > now`. Nếu `>= maxPendingPerPhone` → `429` thông báo tiếng Việt nêu giới hạn. *(Ghi chú: ở V1, kiểm tra này không khóa dòng theo SĐT nên không tuyệt đối chính xác khi nhiều request song song cùng một SĐT — chấp nhận.)*
+6. Sinh `cancel_token` từ 32 byte `SecureRandom` mã hóa Base64 URL-safe không padding (43 ký tự, cột `VARCHAR(64)`). `INSERT` với `status = CONFIRMED`, `source = ONLINE`, `seen_by_owner = false` rồi `flush()`. Nếu vi phạm `no_overlapping_bookings` khi đua nhau cùng lúc → `GlobalExceptionHandler` trả `409` *"Khung giờ vừa có người đặt, vui lòng chọn giờ khác"*. Không log `cancelToken`, tên khách hay SĐT.
+
+Mã lỗi tóm tắt: `400` dữ liệu/khung giờ sai cấu trúc · `404` cụm sân/sân không tồn tại hoặc đã tắt · `409` trùng booking, chồng closure hoặc chưa có giá · `429` vượt `maxPendingPerPhone`.
 
 Tính giờ trống (`SlotCalculator`, package `booking.calculator`) là **hàm thuần** (không phụ thuộc Spring/JPA/DB, dùng 3 record riêng `DailyOpening`, `BusyInterval`, `TimeSlot` và `TimeOfDay`):
 - **Đầu vào:** `date` (`LocalDate`), `zone` (`ZoneId`), `opening` (`DailyOpening` hoặc `null` nếu nghỉ cả ngày), `busy` (danh sách khoảng bận `[start, end)` gồm booking khác `CANCELLED` và closure — hàm không sửa danh sách đầu vào), `durationMin`, `stepMin` (`15`, `30` hoặc `60`), `earliestStart` (`>=`), `latestStartExclusive` (tùy chọn, `<`).

@@ -1,8 +1,8 @@
-# HANDOFF.md: trạng thái dự án (cập nhật 28/12/2026)
+# HANDOFF.md: trạng thái dự án (cập nhật 29/12/2026)
 
 Đọc AGENTS.md trước. File này ngắn gọn để agent tiếp theo đọc trong một lượt. Code là nguồn sự thật nếu có lệch.
 
-## Đã xong và đã commit/push (commit mới nhất: `111e67f`)
+## Đã xong và đã commit/push (commit mới nhất: `5f353fb`)
 - T01 đến T03: repo monorepo (backend/, frontend/, docs/), Docker Compose PostgreSQL, Flyway V1 (schema), V2 (seed demo), wireframe và Stitch. *(Ghi chú: T04 phỏng vấn 3–5 chủ sân — chưa xác minh được từ code.)*
 - T05: API đăng ký/đăng nhập/me (JWT, BCrypt, role OWNER), kèm số điện thoại (migration V3, `PhoneNumbers`, `@ValidVietnamPhone`).
 - T06: giao diện đăng ký/đăng nhập, AuthProvider, ProtectedRoute, khung điều hướng chủ sân.
@@ -10,21 +10,18 @@
 - T08 đến T10 + xử lý các mục treo sau audit (commit `64f4f91`–`111e67f`, xem `docs/STATUS.md` và `docs/PROGRESS.md`):
   - T08 sân (CRUD, không xóa, tối đa 30 sân/cụm), T09 giờ mở cửa (7 ngày, quy ước `24:00` qua `TimeOfDay`) và lịch bảo trì (closures), T10 bảng giá (chặn chồng nhau, coverage, price-quote đã validate `startTime` theo `slotStepMin`) và `PriceCalculator` (hàm thuần, tiền số nguyên), giao diện B7, B8, B9 và thẻ hướng dẫn 3 bước.
   - Guard `UnsavedChanges` chặn cả Đăng xuất và đổi cụm sân; `OwnerSchedulePage` dùng `getVnTodayDateString(0)`; đã xóa `ComingSoonPage.tsx`; bổ sung test 401 POST/PUT/DELETE `/price-rules`, PUT overlap 409, `price-quote` bounds.
-  - Lần chạy full test với Docker bật gần nhất (21/12, commit `111e67f`): **103/103 PASS**, `bootRun` Flyway V1–V3 sạch, live login demo (`demo@sanbong.vn` / `demo1234`) → 200.
+- T11 (commit `609b7b4`, `5f353fb`): `SlotCalculator` thuần (14 unit test) + endpoint công khai `GET /api/public/venues/{slug}/availability` (8 test tích hợp, 125/125 test PASS).
 - T14: endpoint công khai `GET /api/public/venues/{slug}` (không lộ `ownerId`, lọc sân `active = true`, giờ `"HH:mm"` gồm `"24:00"`) đã xong và có test.
 - T18 (một phần): đã có `GET /api/owner/venues/{id}/bookings?date=` và lưới lịch cơ bản (`OwnerSchedulePage.tsx`).
 
 ## Đang dở (chưa commit)
-- T11 Giai đoạn 1 & Giai đoạn 2 đã hoàn tất:
-  - `SlotCalculator` thuần (`booking/calculator/{SlotCalculator,DailyOpening,BusyInterval,TimeSlot}`) + 14 unit test (`SlotCalculatorTest`).
-  - Endpoint công khai `GET /api/public/venues/{slug}/availability` (`AvailabilityService`, `AvailabilityResponse`, batch queries ở `OpeningHourRepository`, `BookingRepository`, `ClosureRepository`) + 8 test tích hợp (`PublicAvailabilityIntegrationTest`).
-  - Tài liệu đã cập nhật: `docs/THIET_KE.md`, `README.md`.
-  - Chạy full test (`.\gradlew.bat test --rerun-tasks`, Docker bật): **125/125 PASS** (57 unit + 68 tích hợp).
+- T12 & T13 đã hoàn tất:
+  - T12: API đặt sân công khai `POST /api/public/venues/{slug}/bookings` (`BookingService`, `CreatePublicBookingRequest/Response`, `PublicBookingController`, batch exists/count queries, constraint handling trong `GlobalExceptionHandler`, `PublicBookingIntegrationTest` 8/8 PASS).
+  - T13: `BookingConcurrencyIntegrationTest` (5 kịch bản × 5 vòng, gọi HTTP thật qua `RANDOM_PORT`, Hikari pool `20` chỉ trong test, `CountDownLatch`). Bắt và sửa **lỗi deadlock GiST `40P01` thật trên PostgreSQL 16** bằng khóa bi quan theo từng sân (`PitchRepository.findByIdAndVenueIdForUpdate`) + handler phòng thủ sâu `CannotAcquireLockException` trong `GlobalExceptionHandler`.
+  - Kiểm chứng 3 lần liên tiếp `.\gradlew.bat test --rerun-tasks` (Docker bật): **3/3 PASS (138/138 test, 0 lỗi, 0 deadlock, 0 unhandled)**.
 
 ## Chưa làm (theo thứ tự)
-1. T12 API tạo booking công khai (bắt vi phạm constraint trả 409, dùng `PriceCalculator` để lưu giá) + `POST /api/public/venues/{slug}/bookings`.
-2. T13 test đồng thời booking bằng Testcontainers (N request cùng sân và giờ, chỉ 1 thành công).
-3. Tuần 3: trang đặt sân công khai (T15), xem/hủy bằng token (T16), backend AI (T17), phần còn lại lưới lịch chủ sân B3/status/seen (T18), tạo lịch thủ công B4 (T19). Tuần 4: deploy (T20), lịch cố định hàng tuần (T21), rate limit + test IDOR booking (T22), giao diện AI (T23), dùng thử (T24), polish mobile/lỗi (T25), README + demo (T26).
+1. Tuần 3: trang đặt sân công khai (T15), xem/hủy bằng token (T16), backend AI (T17), phần còn lại lưới lịch chủ sân B3/status/seen (T18), tạo lịch thủ công B4 (T19). Tuần 4: deploy (T20), lịch cố định hàng tuần (T21), rate limit đăng nhập/AI/booking + test IDOR booking (T22), giao diện AI (T23), dùng thử (T24), polish mobile/lỗi (T25), README + demo (T26).
 
 ## Quyết định đã chốt
 - Chỉ có tài khoản chủ sân; khách đặt sân không cần tài khoản.

@@ -268,6 +268,26 @@ Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/venues/san-
 Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/venues/san-demo/availability?date=$date&durationMin=90&pitchType=FIVE"
 ```
 
+## Ví dụ gọi API đặt sân công khai (T12 — Windows PowerShell)
+
+Không cần đăng nhập / token. Lấy `pitchId` và `startAt` từ kết quả `availability` ở trên:
+
+```powershell
+$date = (Get-Date).AddDays(1).ToString("yyyy-MM-dd")
+$bookingBody = @{
+  pitchId      = 1
+  startAt      = "${date}T18:00:00+07:00"
+  durationMin  = 90
+  customerName = "Nguyễn Văn An"
+  phone        = "0901 234 567"
+  teamName     = "FC Phố Cổ"
+} | ConvertTo-Json
+$booking = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/public/venues/san-demo/bookings" `
+  -ContentType "application/json; charset=utf-8" `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($bookingBody))
+$booking
+```
+
 > **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
 
 ## Biến môi trường
