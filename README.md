@@ -300,6 +300,48 @@ Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/bookings/$(
 Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/public/bookings/$($booking.cancelToken)/cancel"
 ```
 
+## Ví dụ gọi API quản lý lượt đặt & tạo lịch thủ công của chủ sân (T18–T19 — Windows PowerShell)
+
+Sử dụng `$token` và `$venue.id` của chủ sân đang đăng nhập:
+
+```powershell
+$headers = @{ Authorization = "Bearer $token" }
+$today = (Get-Date).ToString("yyyy-MM-dd")
+
+# 1. Lấy danh sách lượt đặt bắt đầu trong ngày (kèm startTime, endTime, seen)
+$list = Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/bookings?date=$today" `
+  -Headers $headers
+$list
+
+# 2. Đếm số lượt đặt chưa xem còn hiệu lực (seen_by_owner = false và end_at > now)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/bookings/unseen-count" `
+  -Headers $headers
+
+# 3. Chủ sân tạo lịch thủ công (nguồn PHONE, seen_by_owner = true, trả cancelToken để gửi khách)
+$manualBody = @{
+  pitchId      = 1
+  startAt      = "${today}T20:00:00+07:00"
+  durationMin  = 90
+  customerName = "Phạm Văn Bình"
+  phone        = "0908 111 222"
+  teamName     = "FC Đêm Muộn"
+} | ConvertTo-Json
+$created = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/bookings" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($manualBody))
+$created
+
+# 4. Đổi trạng thái lượt đặt (CONFIRMED / COMPLETED / NO_SHOW / CANCELLED)
+$statusBody = @{ status = "CANCELLED" } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri "http://localhost:8080/api/owner/bookings/$($created.id)/status" `
+  -Headers $headers -ContentType "application/json; charset=utf-8" `
+  -Body ([System.Text.Encoding]::UTF8.GetBytes($statusBody))
+
+# 5. Đánh dấu đã xem (204 No Content, idempotent)
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/owner/bookings/$($created.id)/seen" `
+  -Headers $headers
+```
+
 > **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
 
 ## Biến môi trường

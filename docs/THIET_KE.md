@@ -117,11 +117,12 @@ Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, 
 | GET | `/api/owner/venues/{venueId}/closures?includePast=false` | Danh sách khoảng đóng sân/bảo trì (mặc định `end_at >= now`), sắp theo `startAt` |
 | POST | `/api/owner/venues/{venueId}/closures` | Tạo lịch đóng sân cho 1–30 sân thuộc cụm trong 1 transaction (`201`), trả thêm `conflictingBookings` theo từng sân, không tự hủy booking |
 | DELETE | `/api/owner/venues/{venueId}/closures/{closureId}` | Xóa khoảng đóng sân thuộc cụm (`204`; closure của cụm khác → `404`) |
-| GET | `/api/owner/venues/{id}/bookings?date=` | Dữ liệu cho lưới lịch |
-| POST | `/api/owner/venues/{id}/bookings` | Tạo lịch thủ công (source = PHONE) |
+| GET | `/api/owner/venues/{id}/bookings?date=` | Dữ liệu lượt đặt **bắt đầu** trong ngày (theo múi giờ cụm; booking vắt qua nửa đêm hiển thị ở ngày bắt đầu). Bổ sung `startTime`, `endTime` (hỗ trợ `"24:00"`), `seen` bên cạnh các trường hiện có (`id`, `venueId`, `pitchId`, `pitchName`, `pitchType`, `customerName`, `phone`, `teamName`, `startAt`, `endAt`, `price`, `status`, `source`, `seenByOwner`, `createdAt`) |
+| GET | `/api/owner/venues/{id}/bookings/unseen-count` | Đếm lượt đặt chưa xem còn hiệu lực (`seen_by_owner = false AND end_at > now`), trả `{ count, since }` (`since` là `created_at` sớm nhất hoặc `null`). Kết quả `EXPLAIN` trên PostgreSQL 16 đã dùng `Index Scan using idx_bookings_venue_start` nên chưa cần thêm migration; khi dữ liệu rất lớn có thể cân nhắc partial index `WHERE seen_by_owner = false` |
+| POST | `/api/owner/venues/{id}/bookings` | Tạo lịch thủ công (source = `PHONE`, `seen_by_owner = true`, khóa bi quan `PitchRepository.findByIdAndVenueIdForUpdate` để tránh deadlock GiST). Không áp dụng `minNoticeMin`, `maxAdvanceDays`, `maxPendingPerPhone`; `durationMin` là bội số `slotStepMin` trong `[slotStepMin, 240]`; cho phép lượt đang diễn ra (`endAt > now`). Trả `201` kèm `{ id, cancelToken, pitchId, pitchName, startAt, endAt, startTime, endTime, price, status, source }` (không đưa `cancelToken` vào header `Location`, không log PII/token) |
 | POST | `/api/owner/venues/{id}/booking-series` | Lịch cố định N tuần |
-| PATCH | `/api/owner/bookings/{id}/status` | Hủy, đã đá, bùng sân |
-| POST | `/api/owner/bookings/{id}/seen` | Đánh dấu đã xem |
+| PATCH | `/api/owner/bookings/{id}/status` | Đổi trạng thái (khóa hàng bi quan `BookingRepository.findByIdForUpdate` chỉ trên `bookings` để không đua với khách tự hủy T16). Ma trận: `CONFIRMED → COMPLETED/NO_SHOW` chỉ khi `now >= startAt` (ngược lại `409` *"Chưa đến giờ đá"*); `CONFIRMED → CANCELLED` mọi lúc (giữ nguyên `seen_by_owner`); `COMPLETED/NO_SHOW → CONFIRMED` hoặc chuyển qua lại giữa hai trạng thái (không sang `CANCELLED` → `409`); từ `CANCELLED` sang trạng thái khác → `409` *"Lượt đặt đã hủy, hãy tạo lịch mới"*; giữ nguyên trạng thái hiện tại → `200` idempotent |
+| POST | `/api/owner/bookings/{id}/seen` | Đánh dấu `seen_by_owner = true` (khóa hàng `bookings`, idempotent), trả `204 No Content` |
 
 Mã lỗi: `400` dữ liệu sai, `401` chưa đăng nhập, `403` không phải chủ cụm sân, `404` không tìm thấy, `409` trùng giờ, `429` vượt rate limit.
 
