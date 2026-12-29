@@ -84,7 +84,7 @@ Quy ước: JSON, thời gian ISO-8601 có offset, tiền là số nguyên VND, 
 | Method | Đường dẫn | Mục đích |
 |---|---|---|
 | GET | `/api/public/venues/{slug}` | Thông tin cụm sân, các sân, chính sách, bảng giá |
-| GET | `/api/public/venues/{slug}/availability?date=&durationMin=&pitchType=` | Giờ trống kèm giá theo từng sân |
+| GET | `/api/public/venues/{slug}/availability?date=&durationMin=&pitchType=` | Giờ trống kèm giá theo từng sân `active` (`date` định dạng `YYYY-MM-DD`, từ hôm nay theo múi giờ cụm đến `today + maxAdvanceDays`; `durationMin` chỉ `60`/`90`/`120` và chia hết cho `slotStepMin`; `pitchType` tùy chọn). Trả `{ venue: { name, slug, timezone, slotStepMin }, date, durationMin, pitches: [{ pitchId, name, type, slots: [{ startTime, endTime, startAt, endAt, price }] }] }` (`startTime`/`endTime` là `"HH:mm"`, có `"24:00"`, `startAt`/`endAt` ISO-8601 UTC; không lộ thông tin khách, `ownerId`, id booking hay lý do closure) |
 | POST | `/api/public/venues/{slug}/bookings` | Đặt sân (tên, SĐT, tên đội, sân, giờ, thời lượng) |
 | GET | `/api/public/bookings/{cancelToken}` | Xem lượt đặt |
 | POST | `/api/public/bookings/{cancelToken}/cancel` | Hủy (kiểm tra hạn hủy) |
@@ -132,7 +132,17 @@ Mã lỗi: `400` dữ liệu sai, `401` chưa đăng nhập, `403` không phải
 5. `INSERT` booking trong một transaction. Nếu vi phạm `no_overlapping_bookings` → trả `409` "Khung giờ vừa có người đặt, vui lòng chọn giờ khác".
 6. Trả về mã `cancel_token` và tóm tắt lượt đặt.
 
-Tính giờ trống (`SlotCalculator`) là **hàm thuần**: đầu vào là khoảng mở cửa của ngày, danh sách khoảng bận (booking + closure), thời lượng, bước, thời điểm sớm nhất; đầu ra là danh sách giờ bắt đầu hợp lệ. Nhờ không đụng database nên test được mọi trường hợp biên.
+Tính giờ trống (`SlotCalculator`, package `booking.calculator`) là **hàm thuần** (không phụ thuộc Spring/JPA/DB, dùng 3 record riêng `DailyOpening`, `BusyInterval`, `TimeSlot` và `TimeOfDay`):
+- **Đầu vào:** `date` (`LocalDate`), `zone` (`ZoneId`), `opening` (`DailyOpening` hoặc `null` nếu nghỉ cả ngày), `busy` (danh sách khoảng bận `[start, end)` gồm booking khác `CANCELLED` và closure — hàm không sửa danh sách đầu vào), `durationMin`, `stepMin` (`15`, `30` hoặc `60`), `earliestStart` (`>=`), `latestStartExclusive` (tùy chọn, `<`).
+- **Xử lý ngày giờ địa phương & `24:00`:** tính mốc mở/đóng theo `ZoneId` bằng `java.time`; riêng `closeTime = 24:00` ánh xạ sang `00:00` của **ngày kế tiếp** (`date.plusDays(1).atStartOfDay(zone)`), không dùng `23:59` và không cộng cứng offset.
+- **Lưới ứng viên & quy ước chạm sát:** ứng viên bắt đầu từ `openTime`, bước `stepMin`; `openTime` phải nằm trên lưới `stepMin` (sai ném `IllegalArgumentException`, API validate trước). Ứng viên hợp lệ khi `(start + duration) <= close`, `start >= earliestStart`, `start < latestStartExclusive` (nếu có) và không chồng với bất kỳ khoảng bận nào (`start < busyEnd && busyStart < end`). Chạm sát hai phía (`end == busyStart` hoặc `start == busyEnd`) là **hợp lệ**.
+- **Đầu vào sai & hiệu năng:** `durationMin <= 0`, không chia hết cho `stepMin`, `stepMin` ngoài `{15, 30, 60}`, `closeTime <= openTime`, `openTime == 24:00`, phần tử `null` → ném `IllegalArgumentException`. Các khoảng bận được lọc theo ngày, sắp xếp và gộp một lần rồi quét tuyến tính (`O(M log M + C)`). Ngày nghỉ hoặc `durationMin >` thời gian mở cửa → trả danh sách rỗng.
+
+Quy tắc endpoint công khai `GET /api/public/venues/{slug}/availability`:
+- **Validate (400 ProblemDetail theo từng trường):** `date` đúng định dạng, không ở quá khứ và không vượt quá `maxAdvanceDays` tính theo "hôm nay" tại múi giờ của cụm sân (dùng bean `Clock`); `durationMin` chỉ nhận `60`, `90` hoặc `120` và phải chia hết cho `slotStepMin`; `pitchType` (nếu có) thuộc `FIVE`, `SEVEN`, `ELEVEN`.
+- **Truy vấn hàng loạt (không N+1):** nạp toàn bộ `price_rules` của cụm một lần; nạp booking khác `CANCELLED` và `closures` chồng lên `[00:00, 24:00)` cho toàn bộ sân `active` bằng một truy vấn mỗi loại.
+- **Loại slot thiếu giá:** nếu `PriceCalculator` báo thiếu quy tắc giá (`PriceNotAvailableException`) thì **loại khung giờ đó khỏi kết quả** vì khách không đặt được.
+- **Giữ sân rỗng & ngày nghỉ:** sân `active` không còn khung giờ trống hoặc ngày nghỉ cả ngày vẫn xuất hiện trong `pitches` với `slots: []`. Mốc bắt đầu sớm nhất là `now + minNoticeMin` (`start >= earliestStart`).
 
 ## 6. Thiết kế module AI
 

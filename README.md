@@ -2,7 +2,7 @@
 
 Nền tảng đặt sân bóng mini dạng **modular monolith** gồm backend Spring Boot (PostgreSQL + Flyway + Spring Security JWT + Swagger UI) và giao diện React + TypeScript + Tailwind CSS.
 
-> **Trạng thái hiện tại (Base / MVP Foundation):** đã chạy end-to-end từ PostgreSQL, migration Flyway (`V1__init.sql`, `V2__seed_demo.sql`), xác thực JWT, các API đọc dữ liệu thật và giao diện cho khách/chủ sân. Phần tính khung giờ trống (`SlotCalculator`), tính giá (`PriceCalculator`), tạo booking thật và module AI hiện đang để khung TODO / dữ liệu mô phỏng (mock).
+> **Trạng thái hiện tại (sau T08–T10):** đã chạy end-to-end từ PostgreSQL, migration Flyway (`V1`–`V3`), xác thực JWT, CRUD cụm sân/sân/giờ mở cửa/closures/bảng giá, `PriceCalculator` (đã hoàn thành, không còn là TODO) và giao diện chủ sân tương ứng. Phần tính khung giờ trống (`SlotCalculator`), endpoint `availability`, tạo booking thật và module AI hiện đang triển khai tiếp / để khung TODO.
 
 ## Yêu cầu môi trường
 
@@ -252,6 +252,20 @@ $ruleUpdate = @{
 Invoke-RestMethod -Method Put -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules/$($rule.id)" `
   -Headers $headers -ContentType "application/json; charset=utf-8" -Body ([System.Text.Encoding]::UTF8.GetBytes($ruleUpdate))
 Invoke-RestMethod -Method Delete -Uri "http://localhost:8080/api/owner/venues/$($venue.id)/price-rules/$($rule.id)" -Headers $headers
+```
+
+## Ví dụ gọi API xem giờ trống công khai (T11 — Windows PowerShell)
+
+Không cần đăng nhập / token. Thay `$date` bằng ngày hợp lệ (từ hôm nay theo giờ Việt Nam đến tối đa `maxAdvanceDays` ngày tới):
+
+```powershell
+$date = (Get-Date).AddDays(1).ToString("yyyy-MM-dd")
+
+# 1. Lấy giờ trống kèm giá cho tất cả sân active của cụm san-demo (thời lượng 90 phút)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/venues/san-demo/availability?date=$date&durationMin=90"
+
+# 2. Lọc theo loại sân FIVE
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/venues/san-demo/availability?date=$date&durationMin=90&pitchType=FIVE"
 ```
 
 > **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
