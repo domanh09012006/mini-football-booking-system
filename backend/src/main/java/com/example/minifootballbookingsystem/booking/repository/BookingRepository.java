@@ -28,6 +28,20 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
         @Param("dayEnd") Instant dayEnd
     );
 
+    @Query("""
+        SELECT b FROM Booking b
+        JOIN FETCH b.pitch p
+        WHERE p.id IN :pitchIds
+          AND b.status <> com.example.minifootballbookingsystem.booking.entity.BookingStatus.CANCELLED
+          AND b.startAt < :dayEnd
+          AND b.endAt > :dayStart
+        """)
+    List<Booking> findNonCancelledOverlappingByPitchIds(
+        @Param("pitchIds") Collection<Long> pitchIds,
+        @Param("dayStart") Instant dayStart,
+        @Param("dayEnd") Instant dayEnd
+    );
+
     long countByPitchIdAndStatusAndStartAtAfter(Long pitchId, BookingStatus status, Instant now);
 
     @Query("""

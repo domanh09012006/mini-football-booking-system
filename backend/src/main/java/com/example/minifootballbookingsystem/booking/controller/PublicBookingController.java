@@ -37,10 +37,10 @@ public class PublicBookingController {
     }
 
     /**
-     * TODO: Trả khung giờ trống kèm giá theo từng sân (xem Javadoc ở {@link AvailabilityService#getAvailability}).
+     * Trả khung giờ trống kèm giá theo từng sân active của cụm sân trong ngày được chọn.
      */
     @GetMapping("/{slug}/availability")
-    @Operation(summary = "[TODO] Lấy khung giờ trống kèm giá theo ngày và thời lượng")
+    @Operation(summary = "Lấy khung giờ trống kèm giá theo ngày và thời lượng")
     public ResponseEntity<AvailabilityResponse> getAvailability(
         @PathVariable String slug,
         @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
