@@ -29,12 +29,51 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     /**
      * Acquires a PostgreSQL {@code SELECT ... FOR UPDATE} lock on the booking row only
+     * (without joining venue/pitch) so owner status updates and seen-marking cannot race
+     * with public cancellation or contend with unrelated pitch/venue row locks.
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Booking b WHERE b.id = :id")
+    Optional<Booking> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Acquires a PostgreSQL {@code SELECT ... FOR UPDATE} lock on the booking row only
      * (without joining venue/pitch) so public cancellation cannot race with owner status updates
      * or contend with unrelated pitch/venue row locks.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM Booking b WHERE b.cancelToken = :cancelToken")
     Optional<Booking> findByCancelTokenForUpdate(@Param("cancelToken") String cancelToken);
+
+    /**
+     * Returns bookings starting within {@code [dayStart, dayEnd)} so overnight bookings appear
+     * strictly on their start date in the venue's timezone.
+     */
+    @Query("""
+        SELECT b FROM Booking b
+        JOIN FETCH b.pitch p
+        WHERE b.venue.id = :venueId
+          AND b.startAt >= :dayStart
+          AND b.startAt < :dayEnd
+        ORDER BY b.startAt ASC, b.id ASC
+        """)
+    List<Booking> findStartingInDay(
+        @Param("venueId") Long venueId,
+        @Param("dayStart") Instant dayStart,
+        @Param("dayEnd") Instant dayEnd
+    );
+
+    @Query("""
+        SELECT COUNT(b), MIN(b.createdAt)
+        FROM Booking b
+        WHERE b.venue.id = :venueId
+          AND b.seenByOwner = false
+          AND b.endAt > :now
+        """)
+    List<Object[]> aggregateUnseenActiveByVenueId(
+        @Param("venueId") Long venueId,
+        @Param("now") Instant now
+    );
 
     @Query("""
         SELECT b FROM Booking b

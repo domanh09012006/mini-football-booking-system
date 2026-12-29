@@ -1,12 +1,15 @@
 package com.example.minifootballbookingsystem.booking.service;
 
 import com.example.minifootballbookingsystem.booking.dto.CancelBlockedReason;
+import com.example.minifootballbookingsystem.booking.dto.CreateManualBookingRequest;
+import com.example.minifootballbookingsystem.booking.dto.CreateManualBookingResponse;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingRequest;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse.PitchInfo;
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse.VenueInfo;
 import com.example.minifootballbookingsystem.booking.dto.OwnerBookingResponse;
 import com.example.minifootballbookingsystem.booking.dto.PublicBookingDetailResponse;
+import com.example.minifootballbookingsystem.booking.dto.UnseenBookingCountResponse;
 import com.example.minifootballbookingsystem.booking.entity.Booking;
 import com.example.minifootballbookingsystem.booking.entity.BookingSource;
 import com.example.minifootballbookingsystem.booking.entity.BookingStatus;
@@ -59,11 +62,16 @@ public class BookingService {
     public static final String OVERLAP_BOOKING_MESSAGE = "Khung giờ vừa có người đặt, vui lòng chọn giờ khác";
     public static final String OVERLAP_CLOSURE_MESSAGE = "Sân đang đóng hoặc bảo trì vào khung giờ này";
     public static final String PRICE_NOT_AVAILABLE_MESSAGE = "Khung giờ này chưa có giá, vui lòng liên hệ sân";
+    public static final String OWNER_PRICE_NOT_AVAILABLE_MESSAGE = "Khung giờ này chưa có giá, hãy thêm quy tắc giá trước";
     public static final String BOOKING_NOT_FOUND_MESSAGE = "Không tìm thấy lượt đặt sân";
     public static final String BOOKING_NOT_CANCELLABLE_MESSAGE = "Lượt đặt này không thể hủy";
     public static final String CANCEL_DEADLINE_PASSED_MESSAGE = "Đã quá hạn hủy. Vui lòng liên hệ sân";
+    public static final String BEFORE_START_TIME_MESSAGE = "Chưa đến giờ đá";
+    public static final String ALREADY_CANCELLED_TRANSITION_MESSAGE = "Lượt đặt đã hủy, hãy tạo lịch mới";
+    public static final String INVALID_STATUS_TRANSITION_MESSAGE = "Không thể chuyển sang trạng thái này";
 
     private static final Set<Integer> ALLOWED_DURATIONS = Set.of(60, 90, 120);
+    private static final int MAX_MANUAL_DURATION_MIN = 240;
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final int CANCEL_TOKEN_BYTES = 32;
     /** Cho phép cả token 43 ký tự từ SecureRandom lẫn token seed demo-token-* trong V2. */
@@ -99,7 +107,8 @@ public class BookingService {
     }
 
     /**
-     * Returns all bookings overlapping the given local calendar date for an owned venue.
+     * Returns all bookings starting on the given local calendar date for an owned venue.
+     * Overnight bookings appear strictly on their start date in the venue's timezone.
      */
     @Transactional(readOnly = true)
     public List<OwnerBookingResponse> getOwnerBookingsForDate(Long venueId, Long ownerId, LocalDate date) {
@@ -108,10 +117,170 @@ public class BookingService {
         Instant dayStart = date.atStartOfDay(zoneId).toInstant();
         Instant dayEnd = date.plusDays(1).atStartOfDay(zoneId).toInstant();
 
-        return bookingRepository.findOverlappingInDay(venue.getId(), dayStart, dayEnd)
+        return bookingRepository.findStartingInDay(venue.getId(), dayStart, dayEnd)
             .stream()
-            .map(BookingService::toOwnerBookingResponse)
+            .map(booking -> toOwnerBookingResponse(booking, zoneId))
             .toList();
+    }
+
+    /**
+     * Updates a booking's status with a pessimistic row lock ({@code SELECT ... FOR UPDATE})
+     * on the booking row to prevent races with customer self-cancellation.
+     */
+    @Transactional
+    public OwnerBookingResponse updateBookingStatus(Long bookingId, Long ownerId, BookingStatus targetStatus) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
+        Venue venue = venueAccessService.requireOwnedVenue(booking.getVenue().getId(), ownerId);
+        ZoneId zoneId = ZoneId.of(venue.getTimezone());
+
+        BookingStatus current = booking.getStatus();
+        if (current == targetStatus) {
+            return toOwnerBookingResponse(booking, zoneId);
+        }
+        if (current == BookingStatus.CANCELLED) {
+            throw new ConflictException(ALREADY_CANCELLED_TRANSITION_MESSAGE);
+        }
+        if (current == BookingStatus.CONFIRMED) {
+            if (targetStatus == BookingStatus.COMPLETED || targetStatus == BookingStatus.NO_SHOW) {
+                Instant now = Instant.now(clock);
+                if (now.isBefore(booking.getStartAt())) {
+                    throw new ConflictException(BEFORE_START_TIME_MESSAGE);
+                }
+            }
+            // CONFIRMED -> CANCELLED được phép bất cứ lúc nào và không đổi seenByOwner
+        } else {
+            // COMPLETED hoặc NO_SHOW chỉ được chuyển sang CONFIRMED hoặc qua lại giữa hai trạng thái này
+            if (targetStatus == BookingStatus.CANCELLED) {
+                throw new ConflictException(INVALID_STATUS_TRANSITION_MESSAGE);
+            }
+        }
+
+        booking.setStatus(targetStatus);
+        bookingRepository.saveAndFlush(booking);
+        return toOwnerBookingResponse(booking, zoneId);
+    }
+
+    /**
+     * Marks a booking as seen by the venue owner (idempotent).
+     * Acquires a row lock on the booking so it does not race with concurrent cancellation.
+     */
+    @Transactional
+    public void markBookingSeen(Long bookingId, Long ownerId) {
+        Booking booking = bookingRepository.findByIdForUpdate(bookingId)
+            .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
+        venueAccessService.requireOwnedVenue(booking.getVenue().getId(), ownerId);
+        if (!Boolean.TRUE.equals(booking.getSeenByOwner())) {
+            booking.setSeenByOwner(Boolean.TRUE);
+            bookingRepository.saveAndFlush(booking);
+        }
+    }
+
+    /**
+     * Counts unseen active bookings ({@code seen_by_owner = false AND end_at > now}) for an owned venue.
+     */
+    @Transactional(readOnly = true)
+    public UnseenBookingCountResponse getUnseenBookingCount(Long venueId, Long ownerId) {
+        Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
+        List<Object[]> rows = bookingRepository.aggregateUnseenActiveByVenueId(venue.getId(), Instant.now(clock));
+        if (rows.isEmpty()) {
+            return new UnseenBookingCountResponse(0L, null);
+        }
+        Object[] row = rows.getFirst();
+        long count = row[0] == null ? 0L : ((Number) row[0]).longValue();
+        Instant since = count == 0L ? null : (Instant) row[1];
+        return new UnseenBookingCountResponse(count, since);
+    }
+
+    /**
+     * Tạo lịch đặt sân thủ công cho chủ sân (nguồn {@code PHONE}, {@code seen_by_owner = true}).
+     *
+     * <p>Không áp dụng {@code minNoticeMin}, {@code maxAdvanceDays} và {@code maxPendingPerPhone};
+     * cho phép đặt lượt đang diễn ra ({@code endAt > now}). Không ghi log {@code cancelToken},
+     * tên khách hoặc số điện thoại.
+     */
+    @Transactional
+    public CreateManualBookingResponse createManualBooking(
+        Long venueId,
+        Long ownerId,
+        CreateManualBookingRequest request
+    ) {
+        Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
+
+        // Khóa bi quan theo từng sân (SELECT ... FOR UPDATE) để tránh deadlock GiST (40P01)
+        // khi tạo lịch thủ công đua nhau với đặt online hoặc với một request thủ công khác.
+        Pitch pitch = pitchRepository.findByIdAndVenueIdForUpdate(request.pitchId(), venue.getId())
+            .filter(p -> Boolean.TRUE.equals(p.getActive()))
+            .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy sân phù hợp"));
+
+        ZoneId zoneId = ZoneId.of(venue.getTimezone());
+        Instant now = Instant.now(clock);
+        int stepMin = venue.getSlotStepMin();
+        int durationMin = request.durationMin();
+        Instant startAt = request.startAt();
+        ZonedDateTime startZdt = startAt.atZone(zoneId);
+        LocalDate bookingDate = startZdt.toLocalDate();
+
+        validateManualBookingWindow(venue, startAt, startZdt, bookingDate, now, durationMin, stepMin, zoneId);
+
+        Instant endAt = startZdt.plusMinutes(durationMin).toInstant();
+        Instant dayEnd = bookingDate.plusDays(1).atStartOfDay(zoneId).toInstant();
+
+        if (closureRepository.existsOverlappingByPitchId(pitch.getId(), startAt, endAt)) {
+            throw new ConflictException(OVERLAP_CLOSURE_MESSAGE);
+        }
+        if (bookingRepository.existsNonCancelledOverlappingByPitchId(pitch.getId(), startAt, endAt)) {
+            throw new ConflictException(OVERLAP_BOOKING_MESSAGE);
+        }
+
+        List<PriceRuleSpec> ruleSpecs = priceRuleRepository.findByVenueIdAndPitchType(venue.getId(), pitch.getType())
+            .stream()
+            .map(BookingService::toPriceRuleSpec)
+            .toList();
+
+        PriceQuote quote;
+        try {
+            quote = PriceCalculator.calculate(pitch.getType(), startAt, endAt, zoneId, ruleSpecs);
+        } catch (PriceNotAvailableException ex) {
+            throw new ConflictException(OWNER_PRICE_NOT_AVAILABLE_MESSAGE);
+        }
+
+        String normalizedPhone = PhoneNumbers.normalize(request.phone());
+        String cancelToken = generateCancelToken();
+
+        Booking booking = new Booking();
+        booking.setVenue(venue);
+        booking.setPitch(pitch);
+        booking.setCustomerName(request.customerName());
+        booking.setPhone(normalizedPhone);
+        booking.setTeamName(request.teamName());
+        booking.setStartAt(startAt);
+        booking.setEndAt(endAt);
+        booking.setPrice(quote.total());
+        booking.setStatus(BookingStatus.CONFIRMED);
+        booking.setSource(BookingSource.PHONE);
+        booking.setCancelToken(cancelToken);
+        booking.setSeenByOwner(Boolean.TRUE);
+        booking.setCreatedAt(now);
+
+        bookingRepository.saveAndFlush(booking);
+
+        TimeOfDay startTime = TimeOfDay.fromLocalTime(startZdt.toLocalTime());
+        TimeOfDay endTime = resolveEndTime(endAt, dayEnd, zoneId);
+
+        return new CreateManualBookingResponse(
+            booking.getId(),
+            cancelToken,
+            pitch.getId(),
+            pitch.getName(),
+            startAt,
+            endAt,
+            startTime,
+            endTime,
+            quote.total(),
+            BookingStatus.CONFIRMED,
+            BookingSource.PHONE
+        );
     }
 
     /**
@@ -428,7 +597,98 @@ public class BookingService {
         );
     }
 
-    private static OwnerBookingResponse toOwnerBookingResponse(Booking booking) {
+    private void validateManualBookingWindow(
+        Venue venue,
+        Instant startAt,
+        ZonedDateTime startZdt,
+        LocalDate bookingDate,
+        Instant now,
+        int durationMin,
+        int stepMin,
+        ZoneId zoneId
+    ) {
+        Map<String, String> errors = new LinkedHashMap<>();
+
+        if (durationMin < stepMin || durationMin > MAX_MANUAL_DURATION_MIN) {
+            errors.put(
+                "durationMin",
+                "Thời lượng phải từ " + stepMin + " đến " + MAX_MANUAL_DURATION_MIN + " phút"
+            );
+        } else if (durationMin % stepMin != 0) {
+            errors.put("durationMin", "Thời lượng phải là bội số của bước khung giờ (" + stepMin + " phút)");
+        }
+
+        Instant candidateEnd = !errors.containsKey("durationMin")
+            ? startZdt.plusMinutes(durationMin).toInstant()
+            : null;
+
+        if (candidateEnd != null && !candidateEnd.isAfter(now)) {
+            errors.put("startAt", "Không thể đặt khung giờ đã kết thúc trong quá khứ");
+        } else {
+            validateOpeningHourAndGrid(venue, startAt, startZdt, bookingDate, candidateEnd, stepMin, zoneId, errors);
+        }
+
+        if (!errors.isEmpty()) {
+            throw new FieldValidationException("Thông tin đặt sân không hợp lệ", errors);
+        }
+    }
+
+    private void validateOpeningHourAndGrid(
+        Venue venue,
+        Instant startAt,
+        ZonedDateTime startZdt,
+        LocalDate bookingDate,
+        Instant candidateEnd,
+        int stepMin,
+        ZoneId zoneId,
+        Map<String, String> errors
+    ) {
+        short weekday = (short) bookingDate.getDayOfWeek().getValue();
+        Optional<OpeningHour> openingHourOpt = openingHourRepository.findByVenueIdAndWeekday(venue.getId(), weekday);
+        if (openingHourOpt.isEmpty()) {
+            errors.put("startAt", "Sân nghỉ vào ngày này, vui lòng chọn ngày khác");
+            return;
+        }
+        OpeningHour oh = openingHourOpt.get();
+        ZonedDateTime openZdt = bookingDate
+            .atTime(oh.getOpenTime().hour(), oh.getOpenTime().minute())
+            .atZone(zoneId);
+        ZonedDateTime closeZdt = oh.getCloseTime().isEndOfDay()
+            ? bookingDate.plusDays(1).atStartOfDay(zoneId)
+            : bookingDate.atTime(oh.getCloseTime().hour(), oh.getCloseTime().minute()).atZone(zoneId);
+
+        if (startAt.isBefore(openZdt.toInstant())
+            || (candidateEnd != null && candidateEnd.isAfter(closeZdt.toInstant()))) {
+            errors.put(
+                "startAt",
+                "Khung giờ nằm ngoài giờ mở cửa (" + oh.getOpenTime() + "–" + oh.getCloseTime() + ")"
+            );
+        } else if (startZdt.getSecond() != 0
+            || startZdt.getNano() != 0
+            || oh.getOpenTime().minutesUntil(TimeOfDay.fromLocalTime(startZdt.toLocalTime())) % stepMin != 0) {
+            errors.put(
+                "startAt",
+                "Giờ bắt đầu phải cách giờ mở cửa (" + oh.getOpenTime() + ") một bội số của " + stepMin + " phút"
+            );
+        }
+    }
+
+    private static TimeOfDay resolveEndTime(Instant endAt, Instant dayEnd, ZoneId zoneId) {
+        return endAt.equals(dayEnd)
+            ? TimeOfDay.END_OF_DAY
+            : TimeOfDay.fromLocalTime(endAt.atZone(zoneId).toLocalTime());
+    }
+
+    private static OwnerBookingResponse toOwnerBookingResponse(Booking booking, ZoneId zoneId) {
+        Instant startAt = booking.getStartAt();
+        Instant endAt = booking.getEndAt();
+        ZonedDateTime startZdt = startAt.atZone(zoneId);
+        LocalDate bookingDate = startZdt.toLocalDate();
+        Instant dayEnd = bookingDate.plusDays(1).atStartOfDay(zoneId).toInstant();
+        TimeOfDay startTime = TimeOfDay.fromLocalTime(startZdt.toLocalTime());
+        TimeOfDay endTime = resolveEndTime(endAt, dayEnd, zoneId);
+        Boolean seen = booking.getSeenByOwner();
+
         return new OwnerBookingResponse(
             booking.getId(),
             booking.getVenue().getId(),
@@ -438,13 +698,16 @@ public class BookingService {
             booking.getCustomerName(),
             booking.getPhone(),
             booking.getTeamName(),
-            booking.getStartAt(),
-            booking.getEndAt(),
+            startAt,
+            endAt,
             booking.getPrice(),
             booking.getStatus(),
             booking.getSource(),
-            booking.getSeenByOwner(),
-            booking.getCreatedAt()
+            seen,
+            booking.getCreatedAt(),
+            startTime,
+            endTime,
+            seen
         );
     }
 }
