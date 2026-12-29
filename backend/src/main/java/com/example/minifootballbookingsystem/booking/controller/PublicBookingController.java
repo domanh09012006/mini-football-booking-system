@@ -9,6 +9,7 @@ import com.example.minifootballbookingsystem.pitch.entity.PitchType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Public endpoints for checking availability and placing bookings (TODO placeholders in base phase).
+ * Public endpoints for checking availability and placing bookings.
  */
 @RestController
 @RequestMapping("/api/public/venues")
@@ -51,14 +52,17 @@ public class PublicBookingController {
     }
 
     /**
-     * TODO: Tạo lượt đặt sân công khai (xem Javadoc ở {@link BookingService#createPublicBooking}).
+     * Tạo lượt đặt sân công khai cho khách vãng lai (trả 201 kèm header Location).
      */
     @PostMapping("/{slug}/bookings")
-    @Operation(summary = "[TODO] Tạo lượt đặt sân công khai")
+    @Operation(summary = "Tạo lượt đặt sân công khai")
     public ResponseEntity<CreatePublicBookingResponse> createPublicBooking(
         @PathVariable String slug,
         @Valid @RequestBody CreatePublicBookingRequest request
     ) {
-        return ResponseEntity.ok(bookingService.createPublicBooking(slug, request));
+        CreatePublicBookingResponse response = bookingService.createPublicBooking(slug, request);
+        return ResponseEntity
+            .created(URI.create("/api/public/bookings/" + response.cancelToken()))
+            .body(response);
     }
 }

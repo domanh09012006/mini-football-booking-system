@@ -44,6 +44,26 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     long countByPitchIdAndStatusAndStartAtAfter(Long pitchId, BookingStatus status, Instant now);
 
+    long countByVenueIdAndPhoneAndStatusAndStartAtAfter(
+        Long venueId,
+        String phone,
+        BookingStatus status,
+        Instant now
+    );
+
+    @Query("""
+        SELECT COUNT(b) > 0 FROM Booking b
+        WHERE b.pitch.id = :pitchId
+          AND b.status <> com.example.minifootballbookingsystem.booking.entity.BookingStatus.CANCELLED
+          AND b.startAt < :endAt
+          AND b.endAt > :startAt
+        """)
+    boolean existsNonCancelledOverlappingByPitchId(
+        @Param("pitchId") Long pitchId,
+        @Param("startAt") Instant startAt,
+        @Param("endAt") Instant endAt
+    );
+
     @Query("""
         SELECT b.pitch.id, COUNT(b)
         FROM Booking b

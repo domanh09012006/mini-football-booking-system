@@ -1,6 +1,7 @@
 package com.example.minifootballbookingsystem.booking.dto;
 
-import jakarta.validation.constraints.Min;
+import com.example.minifootballbookingsystem.common.util.PhoneNumbers;
+import com.example.minifootballbookingsystem.common.validation.ValidVietnamPhone;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -8,6 +9,8 @@ import java.time.Instant;
 
 /**
  * Request payload for creating a public booking.
+ * <p>Unknown fields sent by the client (such as {@code price}, {@code status}, {@code source},
+ * {@code ownerId}, or {@code venueId}) are intentionally ignored.
  */
 public record CreatePublicBookingRequest(
     @NotNull(message = "Cần chọn sân")
@@ -17,18 +20,25 @@ public record CreatePublicBookingRequest(
     Instant startAt,
 
     @NotNull(message = "Cần chọn thời lượng")
-    @Min(value = 30, message = "Thời lượng tối thiểu 30 phút")
     Integer durationMin,
 
     @NotBlank(message = "Tên khách hàng không được để trống")
-    @Size(max = 100, message = "Tên khách hàng tối đa 100 ký tự")
+    @Size(min = 2, max = 100, message = "Tên khách hàng phải từ 2 đến 100 ký tự")
     String customerName,
 
     @NotBlank(message = "Số điện thoại không được để trống")
-    @Size(max = 20, message = "Số điện thoại tối đa 20 ký tự")
+    @ValidVietnamPhone(message = PhoneNumbers.INVALID_MESSAGE)
     String phone,
 
     @Size(max = 80, message = "Tên đội tối đa 80 ký tự")
     String teamName
 ) {
+    public CreatePublicBookingRequest {
+        customerName = customerName == null ? null : customerName.trim();
+        phone = phone == null ? null : phone.trim();
+        if (teamName != null) {
+            String trimmed = teamName.trim();
+            teamName = trimmed.isEmpty() ? null : trimmed;
+        }
+    }
 }

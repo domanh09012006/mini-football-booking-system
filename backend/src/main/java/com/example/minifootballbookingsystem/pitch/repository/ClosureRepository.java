@@ -48,4 +48,16 @@ public interface ClosureRepository extends JpaRepository<Closure, Long> {
     );
 
     Optional<Closure> findByIdAndPitchVenueId(Long id, Long venueId);
+
+    @Query("""
+        SELECT COUNT(c) > 0 FROM Closure c
+        WHERE c.pitch.id = :pitchId
+          AND c.startAt < :endAt
+          AND c.endAt > :startAt
+        """)
+    boolean existsOverlappingByPitchId(
+        @Param("pitchId") Long pitchId,
+        @Param("startAt") Instant startAt,
+        @Param("endAt") Instant endAt
+    );
 }

@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -170,12 +171,18 @@ public class GlobalExceptionHandler {
             || info.contains("closures_check")
             || info.contains("price_rules_check")
             || info.contains("price_rules_price_per_hour_check")
-            || info.contains("price_rules_weekdays_check")) {
+            || info.contains("price_rules_weekdays_check")
+            || info.contains("bookings_price_check")
+            || info.contains("bookings_status_check")
+            || info.contains("bookings_source_check")
+            || info.contains("bookings_check")) {
             return buildProblem(HttpStatus.BAD_REQUEST, "Dữ liệu không hợp lệ", "Dữ liệu vi phạm quy tắc ràng buộc của hệ thống");
         }
         String detail = "Dữ liệu bị trùng hoặc vi phạm ràng buộc hệ thống";
         if (info.contains("no_overlapping_bookings")) {
             detail = "Khung giờ vừa có người đặt, vui lòng chọn giờ khác";
+        } else if (info.contains("bookings_cancel_token_key")) {
+            detail = "Không thể tạo mã đặt sân duy nhất, vui lòng thử lại";
         } else if (info.contains("venues_slug_key")) {
             detail = VenueSlugs.TAKEN_MESSAGE;
         } else if (info.contains("users_email_key")) {
@@ -186,6 +193,20 @@ public class GlobalExceptionHandler {
             detail = "Cấu hình giờ mở cửa bị trùng ngày trong tuần";
         }
         return buildProblem(HttpStatus.CONFLICT, "Xung đột dữ liệu", detail);
+    }
+
+    @ExceptionHandler(CannotAcquireLockException.class)
+    public ProblemDetail handleLockAcquisition(CannotAcquireLockException ex) {
+        String info = extractConstraintInfo(ex).toLowerCase(Locale.ROOT);
+        if (info.contains("exclusion constraint") && info.contains("bookings")) {
+            return buildProblem(
+                HttpStatus.CONFLICT,
+                "Xung đột dữ liệu",
+                "Khung giờ vừa có người đặt, vui lòng chọn giờ khác"
+            );
+        }
+        log.error("Unhandled lock acquisition exception", ex);
+        return buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi hệ thống", "Đã xảy ra lỗi ngoài ý muốn, vui lòng thử lại sau");
     }
 
     @ExceptionHandler(RateLimitExceededException.class)
