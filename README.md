@@ -288,6 +288,18 @@ $booking = Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/public
 $booking
 ```
 
+## Ví dụ gọi API xem và hủy lượt đặt qua mã hủy (T16 — Windows PowerShell)
+
+Không cần đăng nhập / token. Dùng `$booking.cancelToken` từ bước đặt sân ở trên (hoặc token mẫu hợp lệ):
+
+```powershell
+# 1. Xem chi tiết lượt đặt và trạng thái có thể hủy (canCancel / cancelBlockedReason)
+Invoke-RestMethod -Method Get -Uri "http://localhost:8080/api/public/bookings/$($booking.cancelToken)"
+
+# 2. Hủy lượt đặt (200 OK; gọi lại lần nữa vẫn trả 200 idempotent)
+Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/public/bookings/$($booking.cancelToken)/cancel"
+```
+
 > **Ghi chú bảo mật JWT ở Frontend (T06):** Hiện tại access token được lưu trong `localStorage` để đơn giản hóa giai đoạn MVP. Cách này dễ bị ảnh hưởng nếu ứng dụng phát sinh lỗ hổng XSS; khi đưa lên production nên cân nhắc chuyển sang cookie `HttpOnly` + `Secure` + `SameSite=Lax/Strict` (kèm bảo vệ CSRF) và cơ chế refresh token xoay vòng.
 
 ## Biến môi trường
