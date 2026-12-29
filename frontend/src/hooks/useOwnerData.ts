@@ -5,7 +5,14 @@ import {
   getOwnerClosures,
 } from '../api/closures';
 import { getOwnerOpeningHours, updateOwnerOpeningHours } from '../api/openingHours';
-import { getOwnerBookingsByDate, getOwnerVenues } from '../api/owner';
+import {
+  createOwnerManualBooking,
+  getOwnerBookingsByDate,
+  getOwnerUnseenBookingCount,
+  getOwnerVenues,
+  markOwnerBookingSeen,
+  updateOwnerBookingStatus,
+} from '../api/owner';
 import { createOwnerPitch, getOwnerPitches, updateOwnerPitch } from '../api/pitches';
 import {
   createOwnerPriceRule,
@@ -17,8 +24,11 @@ import {
   type PriceQuoteParams,
 } from '../api/priceRules';
 import type {
+  BookingStatus,
   CreateClosurePayload,
+  CreateManualBookingPayload,
   CreatePitchPayload,
+  OwnerBookingDto,
   OwnerOpeningHourItem,
   SavePriceRulePayload,
   UpdatePitchPayload,
@@ -26,7 +36,9 @@ import type {
 
 export const ownerQueryKeys = {
   venues: ['owner-venues'] as const,
+  bookingsAll: (venueId: number | undefined) => ['owner-bookings', venueId] as const,
   bookings: (venueId: number | undefined, date: string) => ['owner-bookings', venueId, date] as const,
+  unseenCount: (venueId: number | undefined) => ['owner-bookings-unseen', venueId] as const,
   pitches: (venueId: number | undefined) => ['owner-pitches', venueId] as const,
   openingHours: (venueId: number | undefined) => ['owner-opening-hours', venueId] as const,
   closures: (venueId: number | undefined, includePast?: boolean) =>
@@ -53,6 +65,80 @@ export function useOwnerBookings(venueId: number | undefined, date: string) {
     queryKey: ownerQueryKeys.bookings(venueId, date),
     queryFn: () => getOwnerBookingsByDate(venueId!, date),
     enabled: Boolean(venueId && date),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useOwnerUnseenBookingCount(venueId: number | undefined) {
+  return useQuery({
+    queryKey: ownerQueryKeys.unseenCount(venueId),
+    queryFn: () => getOwnerUnseenBookingCount(venueId!),
+    enabled: Boolean(venueId),
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useUpdateBookingStatus(
+  venueId: number | undefined,
+  date: string,
+  venueSlug?: string,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ bookingId, status }: { bookingId: number; status: BookingStatus }) =>
+      updateOwnerBookingStatus(bookingId, status),
+    onSuccess: (updated) => {
+      if (venueId !== undefined && date) {
+        queryClient.setQueryData<OwnerBookingDto[]>(
+          ownerQueryKeys.bookings(venueId, date),
+          (old) => old?.map((item) => (item.id === updated.id ? updated : item)),
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.bookingsAll(venueId) });
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.unseenCount(venueId) });
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.pitches(venueId) });
+      if (venueSlug) {
+        void queryClient.invalidateQueries({ queryKey: ['public-availability', venueSlug] });
+      }
+    },
+  });
+}
+
+export function useMarkBookingSeen(venueId: number | undefined, date: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (bookingId: number) => markOwnerBookingSeen(bookingId),
+    onSuccess: (_, bookingId) => {
+      if (venueId !== undefined && date) {
+        queryClient.setQueryData<OwnerBookingDto[]>(
+          ownerQueryKeys.bookings(venueId, date),
+          (old) =>
+            old?.map((item) =>
+              item.id === bookingId ? { ...item, seen: true, seenByOwner: true } : item,
+            ),
+        );
+      }
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.unseenCount(venueId) });
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.bookings(venueId, date) });
+    },
+  });
+}
+
+export function useCreateManualBooking(venueId: number | undefined, venueSlug?: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateManualBookingPayload) =>
+      createOwnerManualBooking(venueId!, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.bookingsAll(venueId) });
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.unseenCount(venueId) });
+      void queryClient.invalidateQueries({ queryKey: ownerQueryKeys.pitches(venueId) });
+      if (venueSlug) {
+        void queryClient.invalidateQueries({ queryKey: ['public-availability', venueSlug] });
+      }
+    },
   });
 }
 

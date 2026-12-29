@@ -1,8 +1,12 @@
 import { apiClient } from './client';
 import type {
+  BookingStatus,
+  CreateManualBookingPayload,
+  CreateManualBookingResponse,
   CreateVenuePayload,
   OwnerBookingDto,
   SlugAvailabilityResponse,
+  UnseenBookingCountResponse,
   UpdateVenuePayload,
   VenueResponse,
 } from '../types/api';
@@ -38,5 +42,37 @@ export async function getOwnerBookingsByDate(venueId: number, date: string): Pro
   const { data } = await apiClient.get<OwnerBookingDto[]>(`/owner/venues/${venueId}/bookings`, {
     params: { date },
   });
+  return data;
+}
+
+export async function getOwnerUnseenBookingCount(venueId: number): Promise<UnseenBookingCountResponse> {
+  const { data } = await apiClient.get<UnseenBookingCountResponse>(
+    `/owner/venues/${venueId}/bookings/unseen-count`,
+  );
+  return data;
+}
+
+export async function updateOwnerBookingStatus(
+  bookingId: number,
+  status: BookingStatus,
+): Promise<OwnerBookingDto> {
+  const { data } = await apiClient.patch<OwnerBookingDto>(`/owner/bookings/${bookingId}/status`, {
+    status,
+  });
+  return data;
+}
+
+export async function markOwnerBookingSeen(bookingId: number): Promise<void> {
+  await apiClient.post(`/owner/bookings/${bookingId}/seen`);
+}
+
+export async function createOwnerManualBooking(
+  venueId: number,
+  payload: CreateManualBookingPayload,
+): Promise<CreateManualBookingResponse> {
+  const { data } = await apiClient.post<CreateManualBookingResponse>(
+    `/owner/venues/${venueId}/bookings`,
+    payload,
+  );
   return data;
 }

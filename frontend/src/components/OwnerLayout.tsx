@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useCurrentVenue } from '../hooks/useCurrentVenue';
+import { useOwnerUnseenBookingCount } from '../hooks/useOwnerData';
 import { useUnsavedChanges } from '../hooks/useUnsavedChanges';
 import { formatPhoneDisplay } from '../utils/phone';
 import { ConfirmModal } from './ui/ConfirmModal';
@@ -88,6 +89,8 @@ export function OwnerLayout() {
   const { user, logout } = useAuth();
   const { venues, currentVenue, selectVenue, isLoading } = useCurrentVenue();
   const { hasUnsavedChanges, setHasUnsavedChanges } = useUnsavedChanges();
+  const unseenQuery = useOwnerUnseenBookingCount(currentVenue?.id);
+  const unseenCount = unseenQuery.data?.count ?? 0;
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -181,6 +184,14 @@ export function OwnerLayout() {
           >
             {item.icon}
             <span>{item.label}</span>
+            {item.to === '/owner' && unseenCount > 0 && (
+              <span
+                aria-label={`${unseenCount} lượt đặt mới chưa xem`}
+                className="ml-auto inline-flex min-w-[22px] items-center justify-center rounded-full bg-peak-500 px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums"
+              >
+                {unseenCount > 99 ? '99+' : unseenCount}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>
@@ -282,7 +293,23 @@ export function OwnerLayout() {
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <span className="sr-only" aria-live="polite">
+              {unseenCount > 0 ? `Có ${unseenCount} lượt đặt mới chưa xem` : ''}
+            </span>
+            {currentVenue && unseenCount > 0 && (
+              <Link
+                to="/owner"
+                onClick={(e) => handleNavClick(e, '/owner')}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-peak-500/40 bg-peak-100 px-3 py-1.5 text-xs font-semibold text-peak-800 transition hover:bg-amber-200/70 focus-visible:ring-2 focus-visible:ring-turf-600 focus-visible:outline-none"
+              >
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-peak-500" />
+                <span className="tabular-nums sm:hidden">{unseenCount > 99 ? '99+' : unseenCount} mới</span>
+                <span className="hidden tabular-nums sm:inline">
+                  {unseenCount > 99 ? '99+' : unseenCount} lượt đặt mới
+                </span>
+              </Link>
+            )}
             <span
               className="hidden max-w-[220px] truncate text-sm font-medium text-slate-600 md:inline"
               title={user?.email ?? ''}

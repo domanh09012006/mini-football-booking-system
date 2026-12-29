@@ -29,3 +29,15 @@ export function formatPhoneDisplay(phone: string | null | undefined): string {
   }
   return phone;
 }
+
+/**
+ * Formats a phone number with the last 3 digits masked for the schedule grid (e.g. "0901 234 ***").
+ */
+export function formatMaskedPhone(phone: string | null | undefined): string {
+  if (!phone) return '';
+  const normalized = normalizePhone(phone);
+  if (VIETNAM_LOCAL_PATTERN.test(normalized)) {
+    return `${normalized.slice(0, 4)} ${normalized.slice(4, 7)} ***`;
+  }
+  return phone;
+}

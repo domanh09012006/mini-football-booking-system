@@ -124,6 +124,41 @@ export interface OwnerBookingDto {
   source: BookingSource;
   seenByOwner: boolean;
   createdAt: string;
+  startTime: string;
+  endTime: string;
+  seen: boolean;
+}
+
+export interface UnseenBookingCountResponse {
+  count: number;
+  since: string | null;
+}
+
+export interface UpdateBookingStatusPayload {
+  status: BookingStatus;
+}
+
+export interface CreateManualBookingPayload {
+  pitchId: number;
+  startAt: string;
+  durationMin: number;
+  customerName: string;
+  phone: string;
+  teamName?: string | null;
+}
+
+export interface CreateManualBookingResponse {
+  id: number;
+  cancelToken: string;
+  pitchId: number;
+  pitchName: string;
+  startAt: string;
+  endAt: string;
+  startTime: string;
+  endTime: string;
+  price: number;
+  status: BookingStatus;
+  source: BookingSource;
 }
 
 export interface AvailabilityVenueSummary {

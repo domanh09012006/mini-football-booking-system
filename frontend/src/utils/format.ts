@@ -29,14 +29,14 @@ const PITCH_TYPE_LABEL: Record<PitchType, string> = {
 const STATUS_LABEL: Record<BookingStatus, string> = {
   CONFIRMED: 'Đã xác nhận',
   COMPLETED: 'Đã đá',
-  CANCELLED: 'Đã huỷ',
+  CANCELLED: 'Đã hủy',
   NO_SHOW: 'Bùng sân',
 };
 
 const SOURCE_LABEL: Record<BookingSource, string> = {
-  ONLINE: 'Đặt online',
-  PHONE: 'Qua điện thoại',
-  AI: 'Trợ lý AI',
+  ONLINE: 'Online',
+  PHONE: 'Điện thoại',
+  AI: 'AI',
 };
 
 export function formatVnd(amount: number): string {
