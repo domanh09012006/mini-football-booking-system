@@ -1,5 +1,6 @@
 package com.example.minifootballbookingsystem.booking.service;
 
+import com.example.minifootballbookingsystem.booking.config.BookingProperties;
 import com.example.minifootballbookingsystem.booking.dto.CancelBlockedReason;
 import com.example.minifootballbookingsystem.booking.dto.CreateManualBookingRequest;
 import com.example.minifootballbookingsystem.booking.dto.CreateManualBookingResponse;
@@ -35,6 +36,7 @@ import com.example.minifootballbookingsystem.pricing.repository.PriceRuleReposit
 import com.example.minifootballbookingsystem.venue.entity.Venue;
 import com.example.minifootballbookingsystem.venue.repository.VenueRepository;
 import com.example.minifootballbookingsystem.venue.service.VenueAccessService;
+import jakarta.persistence.EntityManager;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -84,6 +86,8 @@ public class BookingService {
     private final ClosureRepository closureRepository;
     private final PriceRuleRepository priceRuleRepository;
     private final BookingRepository bookingRepository;
+    private final BookingProperties bookingProperties;
+    private final EntityManager entityManager;
     private final Clock clock;
 
     public BookingService(
@@ -94,6 +98,8 @@ public class BookingService {
         ClosureRepository closureRepository,
         PriceRuleRepository priceRuleRepository,
         BookingRepository bookingRepository,
+        BookingProperties bookingProperties,
+        EntityManager entityManager,
         Clock clock
     ) {
         this.venueAccessService = venueAccessService;
@@ -103,6 +109,8 @@ public class BookingService {
         this.closureRepository = closureRepository;
         this.priceRuleRepository = priceRuleRepository;
         this.bookingRepository = bookingRepository;
+        this.bookingProperties = bookingProperties;
+        this.entityManager = entityManager;
         this.clock = clock;
     }
 
@@ -129,6 +137,7 @@ public class BookingService {
      */
     @Transactional
     public OwnerBookingResponse updateBookingStatus(Long bookingId, Long ownerId, BookingStatus targetStatus) {
+        applyTransactionLockTimeout();
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
         Venue venue = venueAccessService.requireOwnedVenue(booking.getVenue().getId(), ownerId);
@@ -167,6 +176,7 @@ public class BookingService {
      */
     @Transactional
     public void markBookingSeen(Long bookingId, Long ownerId) {
+        applyTransactionLockTimeout();
         Booking booking = bookingRepository.findByIdForUpdate(bookingId)
             .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
         venueAccessService.requireOwnedVenue(booking.getVenue().getId(), ownerId);
@@ -205,6 +215,7 @@ public class BookingService {
         Long ownerId,
         CreateManualBookingRequest request
     ) {
+        applyTransactionLockTimeout();
         Venue venue = venueAccessService.requireOwnedVenue(venueId, ownerId);
 
         // Khóa bi quan theo từng sân (SELECT ... FOR UPDATE) để tránh deadlock GiST (40P01)
@@ -294,6 +305,7 @@ public class BookingService {
      */
     @Transactional
     public CreatePublicBookingResponse createPublicBooking(String slug, CreatePublicBookingRequest request) {
+        applyTransactionLockTimeout();
         // 1. Tìm cụm sân & sân thuộc cụm đang active (không lộ sự khác biệt giữa không tồn tại / cụm khác / đã tắt)
         Venue venue = venueRepository.findBySlug(slug)
             .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy cụm sân"));
@@ -464,6 +476,17 @@ public class BookingService {
         }
     }
 
+    /**
+     * Giới hạn thời gian chờ khóa hàng cho transaction hiện tại bằng {@code set_config(..., is_local=true)}
+     * (tương đương {@code SET LOCAL lock_timeout}), bind tham số an toàn và tự reset khi kết thúc transaction.
+     */
+    private void applyTransactionLockTimeout() {
+        long timeoutMs = Math.max(1L, bookingProperties.getLockTimeout().toMillis());
+        entityManager.createNativeQuery("SELECT set_config('lock_timeout', :timeout, true)")
+            .setParameter("timeout", timeoutMs + "ms")
+            .getSingleResult();
+    }
+
     private static String generateCancelToken() {
         byte[] bytes = new byte[CANCEL_TOKEN_BYTES];
         SECURE_RANDOM.nextBytes(bytes);
@@ -498,6 +521,7 @@ public class BookingService {
         if (!isValidCancelTokenFormat(cancelToken)) {
             throw new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE);
         }
+        applyTransactionLockTimeout();
         Booking booking = bookingRepository.findByCancelTokenForUpdate(cancelToken)
             .orElseThrow(() -> new ResourceNotFoundException(BOOKING_NOT_FOUND_MESSAGE));
 

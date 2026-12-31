@@ -1,0 +1,4 @@
+# Nới giới hạn đăng ký ở môi trường dev để thử nghiệm thoải mái
+app:
+  rate-limit:
+    register-per-ip-per-hour: 30

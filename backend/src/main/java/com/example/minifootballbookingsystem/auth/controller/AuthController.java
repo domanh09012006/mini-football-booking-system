@@ -5,8 +5,12 @@ import com.example.minifootballbookingsystem.auth.dto.LoginRequest;
 import com.example.minifootballbookingsystem.auth.dto.RegisterRequest;
 import com.example.minifootballbookingsystem.auth.security.CurrentUser;
 import com.example.minifootballbookingsystem.auth.service.AuthService;
+import com.example.minifootballbookingsystem.common.ratelimit.ClientIpResolver;
+import com.example.minifootballbookingsystem.common.ratelimit.RateLimitRule;
+import com.example.minifootballbookingsystem.common.ratelimit.RateLimited;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,12 +29,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class AuthController {
 
     private final AuthService authService;
+    private final ClientIpResolver clientIpResolver;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, ClientIpResolver clientIpResolver) {
         this.authService = authService;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @PostMapping("/register")
+    @RateLimited(RateLimitRule.REGISTER)
     @Operation(summary = "Đăng ký tài khoản chủ sân")
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(authService.register(request));
@@ -38,8 +45,11 @@ public class AuthController {
 
     @PostMapping("/login")
     @Operation(summary = "Đăng nhập và nhận JWT")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
-        return ResponseEntity.ok(authService.login(request));
+    public ResponseEntity<AuthResponse> login(
+        @Valid @RequestBody LoginRequest request,
+        HttpServletRequest httpRequest
+    ) {
+        return ResponseEntity.ok(authService.login(request, clientIpResolver.resolve(httpRequest)));
     }
 
     @GetMapping("/me")

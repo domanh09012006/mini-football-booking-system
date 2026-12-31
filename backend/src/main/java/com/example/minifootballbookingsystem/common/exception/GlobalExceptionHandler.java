@@ -4,7 +4,9 @@ import com.example.minifootballbookingsystem.booking.exception.CancelDeadlinePas
 import com.example.minifootballbookingsystem.pricing.calculator.PriceConfigurationException;
 import com.example.minifootballbookingsystem.pricing.exception.PriceRuleOverlapException;
 import com.example.minifootballbookingsystem.venue.util.VenueSlugs;
+import jakarta.persistence.LockTimeoutException;
 import jakarta.validation.ConstraintViolationException;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
@@ -14,10 +16,13 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -205,23 +210,54 @@ public class GlobalExceptionHandler {
         return buildProblem(HttpStatus.CONFLICT, "Xung đột dữ liệu", detail);
     }
 
-    @ExceptionHandler(CannotAcquireLockException.class)
-    public ProblemDetail handleLockAcquisition(CannotAcquireLockException ex) {
+    @ExceptionHandler({PessimisticLockingFailureException.class, LockTimeoutException.class})
+    public ResponseEntity<ProblemDetail> handleLockFailure(Exception ex) {
+        if (hasSqlState(ex, "55P03")) {
+            long retryAfterSeconds = 2L;
+            ProblemDetail problem = buildProblem(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Hệ thống đang bận",
+                "Hệ thống đang bận, vui lòng thử lại"
+            );
+            problem.setProperty("retryAfterSeconds", retryAfterSeconds);
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds))
+                .body(problem);
+        }
         String info = extractConstraintInfo(ex).toLowerCase(Locale.ROOT);
-        if (info.contains("exclusion constraint") && info.contains("bookings")) {
-            return buildProblem(
+        if ((info.contains("exclusion constraint") || hasSqlState(ex, "40P01")) && info.contains("bookings")) {
+            ProblemDetail problem = buildProblem(
                 HttpStatus.CONFLICT,
                 "Xung đột dữ liệu",
                 "Khung giờ vừa có người đặt, vui lòng chọn giờ khác"
             );
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(problem);
         }
         log.error("Unhandled lock acquisition exception", ex);
-        return buildProblem(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi hệ thống", "Đã xảy ra lỗi ngoài ý muốn, vui lòng thử lại sau");
+        ProblemDetail problem = buildProblem(
+            HttpStatus.INTERNAL_SERVER_ERROR,
+            "Lỗi hệ thống",
+            "Đã xảy ra lỗi ngoài ý muốn, vui lòng thử lại sau"
+        );
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .body(problem);
     }
 
     @ExceptionHandler(RateLimitExceededException.class)
-    public ProblemDetail handleRateLimit(RateLimitExceededException ex) {
-        return buildProblem(HttpStatus.TOO_MANY_REQUESTS, "Vượt giới hạn yêu cầu", ex.getMessage());
+    public ResponseEntity<ProblemDetail> handleRateLimit(RateLimitExceededException ex) {
+        ProblemDetail problem = buildProblem(HttpStatus.TOO_MANY_REQUESTS, "Vượt giới hạn yêu cầu", ex.getMessage());
+        ResponseEntity.BodyBuilder builder = ResponseEntity
+            .status(HttpStatus.TOO_MANY_REQUESTS)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON);
+        if (ex.getRetryAfterSeconds() != null) {
+            builder.header(HttpHeaders.RETRY_AFTER, String.valueOf(ex.getRetryAfterSeconds()));
+            problem.setProperty("retryAfterSeconds", ex.getRetryAfterSeconds());
+        }
+        return builder.body(problem);
     }
 
     @ExceptionHandler(UnsupportedOperationException.class)
@@ -240,6 +276,17 @@ public class GlobalExceptionHandler {
         problem.setTitle(title);
         problem.setProperty("timestamp", Instant.now(clock));
         return problem;
+    }
+
+    private static boolean hasSqlState(Throwable ex, String targetSqlState) {
+        Throwable current = ex;
+        while (current != null) {
+            if (current instanceof SQLException sqlEx && targetSqlState.equals(sqlEx.getSQLState())) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static String extractConstraintInfo(Throwable ex) {

@@ -5,6 +5,8 @@ import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingRequ
 import com.example.minifootballbookingsystem.booking.dto.CreatePublicBookingResponse;
 import com.example.minifootballbookingsystem.booking.service.AvailabilityService;
 import com.example.minifootballbookingsystem.booking.service.BookingService;
+import com.example.minifootballbookingsystem.common.ratelimit.RateLimitRule;
+import com.example.minifootballbookingsystem.common.ratelimit.RateLimited;
 import com.example.minifootballbookingsystem.pitch.entity.PitchType;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,6 +43,7 @@ public class PublicBookingController {
      * Trả khung giờ trống kèm giá theo từng sân active của cụm sân trong ngày được chọn.
      */
     @GetMapping("/{slug}/availability")
+    @RateLimited(RateLimitRule.AVAILABILITY)
     @Operation(summary = "Lấy khung giờ trống kèm giá theo ngày và thời lượng")
     public ResponseEntity<AvailabilityResponse> getAvailability(
         @PathVariable String slug,
@@ -55,6 +58,7 @@ public class PublicBookingController {
      * Tạo lượt đặt sân công khai cho khách vãng lai (trả 201 kèm header Location).
      */
     @PostMapping("/{slug}/bookings")
+    @RateLimited(RateLimitRule.PUBLIC_BOOKING)
     @Operation(summary = "Tạo lượt đặt sân công khai")
     public ResponseEntity<CreatePublicBookingResponse> createPublicBooking(
         @PathVariable String slug,

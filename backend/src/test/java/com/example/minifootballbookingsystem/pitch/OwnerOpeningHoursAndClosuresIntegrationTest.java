@@ -26,7 +26,11 @@ import com.example.minifootballbookingsystem.pricing.entity.PriceRule;
 import com.example.minifootballbookingsystem.pricing.repository.PriceRuleRepository;
 import com.example.minifootballbookingsystem.venue.entity.Venue;
 import com.example.minifootballbookingsystem.venue.repository.VenueRepository;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
@@ -48,8 +52,13 @@ import tools.jackson.databind.ObjectMapper;
 @Import(TestcontainersConfiguration.class)
 class OwnerOpeningHoursAndClosuresIntegrationTest {
 
+    private static final ZoneId VN_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
     @Autowired
     private MockMvc mockMvc;
+
+    @Autowired
+    private Clock clock;
 
     @Autowired
     private ObjectMapper objectMapper;
@@ -76,6 +85,15 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     private record Fixture(String token, long venueId, String slug) {
+    }
+
+    private String futureVnOffsetIso(int plusDays, int hour, int minute) {
+        return LocalDate.now(clock.withZone(VN_ZONE))
+            .plusDays(plusDays)
+            .atTime(hour, minute, 0)
+            .atZone(VN_ZONE)
+            .toOffsetDateTime()
+            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME);
     }
 
     private Fixture createOwnerAndVenue(String email, String slug) throws Exception {
@@ -328,10 +346,11 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
         long pitch2 = createPitchApi(fixture.token(), fixture.venueId(), "Sân 5B");
 
         // Insert a past closure directly in DB to verify includePast=false vs includePast=true
+        Instant now = Instant.now(clock);
         Closure past = new Closure();
         past.setPitch(pitchRepository.getReferenceById(pitch1));
-        past.setStartAt(Instant.now().minus(5, ChronoUnit.DAYS));
-        past.setEndAt(Instant.now().minus(4, ChronoUnit.DAYS));
+        past.setStartAt(now.minus(5, ChronoUnit.DAYS));
+        past.setEndAt(now.minus(4, ChronoUnit.DAYS));
         past.setReason("Bảo trì cũ");
         closureRepository.saveAndFlush(past);
 
@@ -342,11 +361,16 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .content("""
                     {
                       "pitchIds": [%d, %d],
-                      "startAt": "2027-01-10T08:00:00+07:00",
-                      "endAt": "2027-01-10T12:00:00+07:00",
+                      "startAt": "%s",
+                      "endAt": "%s",
                       "reason": "  Bảo dưỡng cỏ nhân tạo  "
                     }
-                    """.formatted(pitch1, pitch2)))
+                    """.formatted(
+                        pitch1,
+                        pitch2,
+                        futureVnOffsetIso(10, 8, 0),
+                        futureVnOffsetIso(10, 12, 0)
+                    )))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.closures.length()").value(2))
             .andExpect(jsonPath("$.closures[0].pitchName").value("Sân 5A"))
@@ -361,11 +385,15 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .content("""
                     {
                       "pitchIds": [%d],
-                      "startAt": "2027-01-10T10:00:00+07:00",
-                      "endAt": "2027-01-10T14:00:00+07:00",
+                      "startAt": "%s",
+                      "endAt": "%s",
                       "reason": "Kiểm tra đèn"
                     }
-                    """.formatted(pitch1)))
+                    """.formatted(
+                        pitch1,
+                        futureVnOffsetIso(10, 10, 0),
+                        futureVnOffsetIso(10, 14, 0)
+                    )))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.closures.length()").value(1));
 
@@ -397,11 +425,16 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .content("""
                     {
                       "pitchIds": [%d, %d],
-                      "startAt": "2027-02-01T08:00:00+07:00",
-                      "endAt": "2027-02-01T12:00:00+07:00",
+                      "startAt": "%s",
+                      "endAt": "%s",
                       "reason": "Đóng nhầm sân cụm khác"
                     }
-                    """.formatted(pitchA, pitchB)))
+                    """.formatted(
+                        pitchA,
+                        pitchB,
+                        futureVnOffsetIso(15, 8, 0),
+                        futureVnOffsetIso(15, 12, 0)
+                    )))
             .andExpect(status().isNotFound())
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
             .andExpect(jsonPath("$.status").value(404));
@@ -415,7 +448,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
         Fixture fixture = createOwnerAndVenue("t09-cl-val@sanbong.vn", "t09-cl-val");
         long pitchId = createPitchApi(fixture.token(), fixture.venueId(), "Sân Validate");
 
-        Instant future = Instant.now().plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        Instant now = Instant.now(clock);
+        Instant future = now.plus(5, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
 
         // endAt <= startAt -> 400
         mockMvc.perform(post("/api/owner/venues/{venueId}/closures", fixture.venueId())
@@ -428,8 +462,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
             .andExpect(jsonPath("$.errors.endAt").isNotEmpty());
 
         // endAt in the past -> 400
-        Instant pastStart = Instant.now().minus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.HOURS);
-        Instant pastEnd = Instant.now().minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.HOURS);
+        Instant pastStart = now.minus(5, ChronoUnit.HOURS).truncatedTo(ChronoUnit.HOURS);
+        Instant pastEnd = now.minus(2, ChronoUnit.HOURS).truncatedTo(ChronoUnit.HOURS);
         mockMvc.perform(post("/api/owner/venues/{venueId}/closures", fixture.venueId())
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + fixture.token())
                 .contentType(MediaType.APPLICATION_JSON)
@@ -457,7 +491,7 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
         long pitch1 = createPitchApi(fixture.token(), fixture.venueId(), "Sân 5A");
         long pitch2 = createPitchApi(fixture.token(), fixture.venueId(), "Sân 5B");
 
-        Instant base = Instant.now().plus(10, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
+        Instant base = Instant.now(clock).plus(10, ChronoUnit.DAYS).truncatedTo(ChronoUnit.HOURS);
         // Pitch 1: 2 overlapping CONFIRMED, 1 overlapping CANCELLED (ignored), 1 adjacent non-overlapping (ignored)
         Booking b1 = insertBooking(fixture.venueId(), pitch1, base.plus(1, ChronoUnit.HOURS), base.plus(2, ChronoUnit.HOURS), BookingStatus.CONFIRMED);
         Booking b2 = insertBooking(fixture.venueId(), pitch1, base.plus(3, ChronoUnit.HOURS), base.plus(5, ChronoUnit.HOURS), BookingStatus.CONFIRMED);
@@ -502,8 +536,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"pitchIds":[%d],"startAt":"2027-03-01T08:00:00+07:00","endAt":"2027-03-01T10:00:00+07:00","reason":"B"}
-                    """.formatted(pitchB)))
+                    {"pitchIds":[%d],"startAt":"%s","endAt":"%s","reason":"B"}
+                    """.formatted(pitchB, futureVnOffsetIso(20, 8, 0), futureVnOffsetIso(20, 10, 0))))
             .andExpect(status().isCreated())
             .andReturn();
         long closureBId = objectMapper.readTree(createdB.getResponse().getContentAsString())
@@ -519,8 +553,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"pitchIds":[%d],"startAt":"2027-03-02T08:00:00+07:00","endAt":"2027-03-02T10:00:00+07:00","reason":"A"}
-                    """.formatted(pitchA)))
+                    {"pitchIds":[%d],"startAt":"%s","endAt":"%s","reason":"A"}
+                    """.formatted(pitchA, futureVnOffsetIso(21, 8, 0), futureVnOffsetIso(21, 10, 0))))
             .andExpect(status().isCreated())
             .andReturn();
         long closureAId = objectMapper.readTree(createdA.getResponse().getContentAsString())
@@ -543,8 +577,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerB.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"pitchIds":[%d],"startAt":"2027-04-01T08:00:00+07:00","endAt":"2027-04-01T10:00:00+07:00"}
-                    """.formatted(pitchB)))
+                    {"pitchIds":[%d],"startAt":"%s","endAt":"%s"}
+                    """.formatted(pitchB, futureVnOffsetIso(25, 8, 0), futureVnOffsetIso(25, 10, 0))))
             .andExpect(status().isCreated())
             .andReturn();
         long closureBId = objectMapper.readTree(createdB.getResponse().getContentAsString())
@@ -566,8 +600,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerA.token())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"pitchIds":[%d],"startAt":"2027-04-02T08:00:00+07:00","endAt":"2027-04-02T10:00:00+07:00"}
-                    """.formatted(pitchB)))
+                    {"pitchIds":[%d],"startAt":"%s","endAt":"%s"}
+                    """.formatted(pitchB, futureVnOffsetIso(26, 8, 0), futureVnOffsetIso(26, 10, 0))))
             .andExpect(status().isForbidden());
         mockMvc.perform(delete("/api/owner/venues/{venueId}/closures/{closureId}", ownerB.venueId(), closureBId)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownerA.token()))
@@ -583,8 +617,8 @@ class OwnerOpeningHoursAndClosuresIntegrationTest {
         mockMvc.perform(post("/api/owner/venues/1/closures")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"pitchIds":[1],"startAt":"2027-04-02T08:00:00+07:00","endAt":"2027-04-02T10:00:00+07:00"}
-                    """))
+                    {"pitchIds":[1],"startAt":"%s","endAt":"%s"}
+                    """.formatted(futureVnOffsetIso(26, 8, 0), futureVnOffsetIso(26, 10, 0))))
             .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/owner/venues/1/closures/1")).andExpect(status().isUnauthorized());
     }

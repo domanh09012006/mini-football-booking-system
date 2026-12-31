@@ -1,0 +1,5 @@
+# Tắt rate limit mặc định cho bộ test tích hợp sẵn có;
+# RateLimitIntegrationTest tự bật lại bằng @TestPropertySource.
+app:
+  rate-limit:
+    enabled: false

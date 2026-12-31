@@ -33,9 +33,24 @@ app:
   cors:
     allowed-origin: ${CORS_ORIGIN:http://localhost:5173}
   rate-limit:
+    enabled: ${RATE_LIMIT_ENABLED:true}
+    max-keys: 10000
+    trusted-proxies:
+      - 127.0.0.1
+      - "::1"
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+    login-per-ip-email-per-15-min: 5
+    login-per-ip-per-15-min: 20
+    register-per-ip-per-hour: 5
     booking-per-ip-per-hour: 20
+    availability-per-ip-per-min: 120
+    booking-token-per-ip-per-min: 30
     ai-per-ip-per-day: 30
   ai:
     enabled: ${AI_ENABLED:false}
     api-key: ${ANTHROPIC_API_KEY:}   # chỉ đọc từ biến môi trường, không commit
     timeout-seconds: 10
+  booking:
+    lock-timeout: ${BOOKING_LOCK_TIMEOUT:3s}
