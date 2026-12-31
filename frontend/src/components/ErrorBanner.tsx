@@ -2,10 +2,14 @@ export function ErrorBanner({
   title = 'Đã có lỗi xảy ra',
   message,
   onRetry,
+  retryDisabled = false,
+  retryLabel = 'Thử lại',
 }: {
   title?: string;
   message: string;
   onRetry?: () => void;
+  retryDisabled?: boolean;
+  retryLabel?: string;
 }) {
   return (
     <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-900" role="alert">
@@ -17,10 +21,11 @@ export function ErrorBanner({
         {onRetry && (
           <button
             type="button"
+            disabled={retryDisabled}
             onClick={onRetry}
-            className="self-start rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800"
+            className="min-h-[40px] self-start rounded-lg bg-rose-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Thử lại
+            {retryLabel}
           </button>
         )}
       </div>

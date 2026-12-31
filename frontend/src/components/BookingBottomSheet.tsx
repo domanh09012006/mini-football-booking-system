@@ -3,6 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { parseApiError } from '../api/client';
 import { useCreatePublicBooking } from '../hooks/usePublicVenue';
+import { useRetryCooldown } from '../hooks/useRetryCooldown';
 import {
   publicBookingSchema,
   type PublicBookingFormValues,
@@ -48,6 +49,7 @@ export function BookingBottomSheet({
 }: BookingBottomSheetProps) {
   const [formBannerError, setFormBannerError] = useState<string | null>(null);
   const createBookingMutation = useCreatePublicBooking(venue.slug);
+  const { remainingSeconds, isCoolingDown, startCooldown, clearCooldown } = useRetryCooldown();
 
   const form = useForm<PublicBookingFormValues, unknown, PublicBookingSubmitValues>({
     resolver: zodResolver(publicBookingSchema),
@@ -66,6 +68,7 @@ export function BookingBottomSheet({
       return;
     }
     setFormBannerError(null);
+    clearCooldown();
     form.clearErrors();
     const timer = window.setTimeout(() => {
       form.setFocus('customerName');
@@ -137,7 +140,8 @@ export function BookingBottomSheet({
         return;
       }
 
-      if (parsed.status === 429) {
+      if (parsed.status === 429 || parsed.status === 503) {
+        startCooldown(parsed.retryAfterSeconds);
         setFormBannerError(parsed.message);
         return;
       }
@@ -278,10 +282,14 @@ export function BookingBottomSheet({
             form="public-booking-form"
             fullWidth
             loading={isSubmitting}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isCoolingDown}
             className="min-h-[48px] text-[15px]"
           >
-            {isSubmitting ? 'Đang xác nhận đặt sân...' : 'Xác nhận đặt sân'}
+            {isSubmitting
+              ? 'Đang xác nhận đặt sân...'
+              : isCoolingDown
+                ? `Thử lại sau ${remainingSeconds}s`
+                : 'Xác nhận đặt sân'}
           </Button>
         </div>
       </div>

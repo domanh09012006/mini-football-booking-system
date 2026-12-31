@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { parseApiError } from '../api/client';
 import {
   createOwnerClosures,
   deleteOwnerClosure,
@@ -53,10 +54,19 @@ export const ownerQueryKeys = {
       : (['owner-price-quote', venueId] as const),
 };
 
+function shouldRetryOwnerQuery(failureCount: number, error: unknown): boolean {
+  const status = parseApiError(error).status;
+  if (status === 429 || status === 503 || status === 401 || status === 403 || status === 404) {
+    return false;
+  }
+  return failureCount < 1;
+}
+
 export function useOwnerVenues() {
   return useQuery({
     queryKey: ownerQueryKeys.venues,
     queryFn: getOwnerVenues,
+    retry: shouldRetryOwnerQuery,
   });
 }
 
@@ -65,7 +75,8 @@ export function useOwnerBookings(venueId: number | undefined, date: string) {
     queryKey: ownerQueryKeys.bookings(venueId, date),
     queryFn: () => getOwnerBookingsByDate(venueId!, date),
     enabled: Boolean(venueId && date),
-    refetchInterval: 30_000,
+    retry: shouldRetryOwnerQuery,
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 30_000),
     refetchOnWindowFocus: true,
   });
 }
@@ -75,7 +86,8 @@ export function useOwnerUnseenBookingCount(venueId: number | undefined) {
     queryKey: ownerQueryKeys.unseenCount(venueId),
     queryFn: () => getOwnerUnseenBookingCount(venueId!),
     enabled: Boolean(venueId),
-    refetchInterval: 30_000,
+    retry: shouldRetryOwnerQuery,
+    refetchInterval: (query) => (query.state.status === 'error' ? false : 30_000),
     refetchOnWindowFocus: true,
   });
 }

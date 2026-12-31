@@ -8,6 +8,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Tabs } from '../components/ui/Tabs';
 import { useAuth } from '../hooks/useAuth';
+import { useRetryCooldown } from '../hooks/useRetryCooldown';
 import {
   loginSchema,
   registerSchema,
@@ -81,6 +82,7 @@ export function AuthPage({ mode }: AuthPageProps) {
   const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirm, setShowRegConfirm] = useState(false);
+  const { remainingSeconds, isCoolingDown, startCooldown, clearCooldown } = useRetryCooldown();
 
   const loginForm = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
@@ -124,6 +126,7 @@ export function AuthPage({ mode }: AuthPageProps) {
   const handleTabChange = (nextMode: AuthMode) => {
     if (nextMode === mode) return;
     setFormBannerError(null);
+    clearCooldown();
     if (sessionExpiredMessage) {
       clearSessionExpiredMessage();
     }
@@ -161,6 +164,9 @@ export function AuthPage({ mode }: AuthPageProps) {
         }
         return;
       }
+      if (parsed.status === 429 || parsed.status === 503) {
+        startCooldown(parsed.retryAfterSeconds);
+      }
       setFormBannerError(parsed.message);
     }
   });
@@ -196,6 +202,9 @@ export function AuthPage({ mode }: AuthPageProps) {
           setFormBannerError(parsed.message);
         }
         return;
+      }
+      if (parsed.status === 429 || parsed.status === 503) {
+        startCooldown(parsed.retryAfterSeconds);
       }
       setFormBannerError(parsed.message);
     }
@@ -276,8 +285,17 @@ export function AuthPage({ mode }: AuthPageProps) {
                 {...loginForm.register('password')}
               />
 
-              <Button type="submit" fullWidth loading={loginForm.formState.isSubmitting}>
-                {loginForm.formState.isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
+              <Button
+                type="submit"
+                fullWidth
+                loading={loginForm.formState.isSubmitting}
+                disabled={isCoolingDown}
+              >
+                {loginForm.formState.isSubmitting
+                  ? 'Đang đăng nhập...'
+                  : isCoolingDown
+                    ? `Vui lòng thử lại sau ${remainingSeconds}s`
+                    : 'Đăng nhập'}
               </Button>
 
               <div className="rounded-xl border border-turf-200 bg-turf-50 px-3.5 py-2.5 text-xs text-turf-900">
@@ -353,8 +371,17 @@ export function AuthPage({ mode }: AuthPageProps) {
                 {...registerForm.register('confirmPassword')}
               />
 
-              <Button type="submit" fullWidth loading={registerForm.formState.isSubmitting}>
-                {registerForm.formState.isSubmitting ? 'Đang tạo tài khoản...' : 'Tạo tài khoản chủ sân'}
+              <Button
+                type="submit"
+                fullWidth
+                loading={registerForm.formState.isSubmitting}
+                disabled={isCoolingDown}
+              >
+                {registerForm.formState.isSubmitting
+                  ? 'Đang tạo tài khoản...'
+                  : isCoolingDown
+                    ? `Vui lòng thử lại sau ${remainingSeconds}s`
+                    : 'Tạo tài khoản chủ sân'}
               </Button>
             </form>
           )}

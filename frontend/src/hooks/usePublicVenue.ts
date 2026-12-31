@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { parseApiError } from '../api/client';
 import {
   cancelPublicBookingByToken,
   createPublicBooking,
@@ -8,11 +9,20 @@ import {
 } from '../api/publicVenue';
 import type { CreatePublicBookingPayload, PitchType } from '../types/api';
 
+function shouldRetryPublicQuery(failureCount: number, error: unknown): boolean {
+  const status = parseApiError(error).status;
+  if (status === 429 || status === 503 || status === 404 || status === 400) {
+    return false;
+  }
+  return failureCount < 1;
+}
+
 export function usePublicVenue(slug: string | undefined) {
   return useQuery({
     queryKey: ['public-venue', slug],
     queryFn: () => getPublicVenue(slug!),
     enabled: Boolean(slug),
+    retry: shouldRetryPublicQuery,
   });
 }
 
@@ -22,8 +32,16 @@ export function usePublicAvailability(params: {
   durationMin: number;
   pitchType?: PitchType;
   enabled?: boolean;
+  refetchOnWindowFocus?: boolean;
 }) {
-  const { slug, date, durationMin, pitchType, enabled = true } = params;
+  const {
+    slug,
+    date,
+    durationMin,
+    pitchType,
+    enabled = true,
+    refetchOnWindowFocus = true,
+  } = params;
   return useQuery({
     queryKey: ['public-availability', slug, date, durationMin, pitchType ?? 'ALL'],
     queryFn: () =>
@@ -34,7 +52,8 @@ export function usePublicAvailability(params: {
         pitchType,
       }),
     enabled: Boolean(slug && date && durationMin && enabled),
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus,
+    retry: shouldRetryPublicQuery,
     staleTime: 0,
   });
 }

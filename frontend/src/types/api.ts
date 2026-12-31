@@ -371,4 +371,5 @@ export interface ProblemDetailError {
   errors?: Record<string, string>;
   conflict?: PriceRuleConflictDetail;
   venuePhone?: string;
+  retryAfterSeconds?: number;
 }

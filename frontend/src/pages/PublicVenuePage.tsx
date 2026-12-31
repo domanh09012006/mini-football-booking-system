@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { parseApiError } from '../api/client';
@@ -15,6 +15,7 @@ import { ErrorBanner } from '../components/ErrorBanner';
 import { LoadingSpinner } from '../components/LoadingSpinner';
 import { PriceRulesTable } from '../components/PriceRulesTable';
 import { usePublicAvailability, usePublicVenue } from '../hooks/usePublicVenue';
+import { useRetryCooldown } from '../hooks/useRetryCooldown';
 import type { CreatePublicBookingResponse, OpeningHourDto, PitchType } from '../types/api';
 import { formatPitchType, formatTimeHm, formatVnd, shiftDateString } from '../utils/format';
 import { formatPhoneDisplay } from '../utils/phone';
@@ -55,6 +56,11 @@ export function PublicVenuePage() {
     message: string;
     failedSlot: ConflictFailedSlot;
   } | null>(null);
+  const {
+    remainingSeconds: availCooldownSec,
+    isCoolingDown: isAvailCoolingDown,
+    startCooldown: startAvailCooldown,
+  } = useRetryCooldown(3600);
 
   const availablePitchTypes = useMemo<PitchType[]>(() => {
     if (!venue) return [];
@@ -132,7 +138,16 @@ export function PublicVenuePage() {
     durationMin: effectiveDurationMin,
     pitchType: effectivePitchType,
     enabled: Boolean(venue && effectivePitchType && !isClosedDay),
+    refetchOnWindowFocus: !isAvailCoolingDown,
   });
+
+  useEffect(() => {
+    if (!availabilityQuery.isError) return;
+    const parsed = parseApiError(availabilityQuery.error);
+    if (parsed.status === 429 || parsed.status === 503) {
+      startAvailCooldown(parsed.retryAfterSeconds);
+    }
+  }, [availabilityQuery.isError, availabilityQuery.error, startAvailCooldown]);
 
   const suggestedConflictSlots = useMemo<SuggestedSlotOption[]>(() => {
     if (!conflictState || !availabilityQuery.data || !venue) return [];
@@ -519,6 +534,8 @@ export function PublicVenuePage() {
               title="Không thể tải danh sách giờ trống"
               message={parseApiError(availabilityQuery.error).message}
               onRetry={() => availabilityQuery.refetch()}
+              retryDisabled={isAvailCoolingDown}
+              retryLabel={isAvailCoolingDown ? `Thử lại sau ${availCooldownSec}s` : 'Thử lại'}
             />
           ) : !hasAnyAvailableSlot ? (
             <div className="rounded-xl border border-slate-200 bg-white p-6 text-center shadow-xs">

@@ -10,7 +10,48 @@ export interface ParsedApiError {
   fieldErrors: Record<string, string>;
   conflict?: PriceRuleConflictDetail;
   venuePhone?: string;
+  retryAfterSeconds?: number;
   isNetworkError: boolean;
+}
+
+export function formatRetryAfterWait(seconds: number): string {
+  const safe = Math.max(1, Math.ceil(seconds));
+  if (safe < 60) {
+    return `${safe} giây`;
+  }
+  return `${Math.ceil(safe / 60)} phút`;
+}
+
+function parseRetryAfterSeconds(headers: unknown, data?: ProblemDetailError): number | undefined {
+  let rawHeader: string | undefined;
+  if (headers && typeof headers === 'object') {
+    const maybeAxiosHeaders = headers as { get?: (name: string) => unknown } & Record<string, unknown>;
+    if (typeof maybeAxiosHeaders.get === 'function') {
+      const val = maybeAxiosHeaders.get('retry-after');
+      if (val != null) rawHeader = String(val);
+    }
+    if (!rawHeader) {
+      const direct = maybeAxiosHeaders['retry-after'] ?? maybeAxiosHeaders['Retry-After'];
+      if (direct != null) rawHeader = String(direct);
+    }
+  }
+
+  if (rawHeader) {
+    const trimmed = rawHeader.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return Math.max(1, Number(trimmed));
+    }
+    const parsedDateMs = Date.parse(trimmed);
+    if (!Number.isNaN(parsedDateMs)) {
+      const deltaSec = Math.ceil((parsedDateMs - Date.now()) / 1000);
+      if (deltaSec > 0) return deltaSec;
+    }
+  }
+
+  if (typeof data?.retryAfterSeconds === 'number' && Number.isFinite(data.retryAfterSeconds) && data.retryAfterSeconds > 0) {
+    return Math.ceil(data.retryAfterSeconds);
+  }
+  return undefined;
 }
 
 export const apiClient = axios.create({
@@ -64,6 +105,7 @@ export function parseApiError(
 
     const data = error.response.data as ProblemDetailError | undefined;
     const fieldErrors: Record<string, string> = data?.errors ? { ...data.errors } : {};
+    const retryAfterSeconds = parseRetryAfterSeconds(error.response.headers, data);
 
     if (status === 401) {
       return {
@@ -91,6 +133,31 @@ export function parseApiError(
         status,
         message: data?.detail || firstFieldErr || 'Vui lòng kiểm tra lại thông tin đã nhập',
         fieldErrors,
+        isNetworkError: false,
+      };
+    }
+
+    if (status === 429) {
+      return {
+        status,
+        // Chỉ định dạng thông báo đếm ngược khi có Retry-After (rate limit IP/login);
+        // giữ nguyên detail nghiệp vụ khi giới hạn số lượt chờ theo SĐT (không có Retry-After).
+        message:
+          retryAfterSeconds !== undefined
+            ? `Bạn thao tác quá nhanh. Vui lòng thử lại sau ${formatRetryAfterWait(retryAfterSeconds)}.`
+            : data?.detail || 'Bạn đã đạt giới hạn yêu cầu. Vui lòng thử lại sau.',
+        fieldErrors,
+        retryAfterSeconds,
+        isNetworkError: false,
+      };
+    }
+
+    if (status === 503) {
+      return {
+        status,
+        message: 'Hệ thống đang bận, vui lòng thử lại sau ít giây.',
+        fieldErrors: {},
+        retryAfterSeconds,
         isNetworkError: false,
       };
     }

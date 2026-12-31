@@ -6,6 +6,7 @@ import { StatusBadge } from '../components/StatusBadge';
 import { Button } from '../components/ui/Button';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { useCancelPublicBooking, usePublicBookingDetail } from '../hooks/usePublicVenue';
+import { useRetryCooldown } from '../hooks/useRetryCooldown';
 import { formatPitchType, formatVnd } from '../utils/format';
 import { formatPhoneDisplay } from '../utils/phone';
 import { formatVnBookingDateFromIso, formatVnCancelDeadline } from '../utils/vietnamTime';
@@ -26,6 +27,25 @@ export function PublicBookingDetailPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [justCancelled, setJustCancelled] = useState(false);
   const [cancelError, setCancelError] = useState<{ message: string; venuePhone?: string } | null>(null);
+  const {
+    remainingSeconds: actionCooldownSec,
+    isCoolingDown: isActionCoolingDown,
+    startCooldown: startActionCooldown,
+  } = useRetryCooldown();
+  const {
+    remainingSeconds: viewCooldownSec,
+    isCoolingDown: isViewCoolingDown,
+    startCooldown: startViewCooldown,
+  } = useRetryCooldown();
+
+  const viewErrorParsed = bookingQuery.isError ? parseApiError(bookingQuery.error) : null;
+
+  useEffect(() => {
+    if (!viewErrorParsed) return;
+    if (viewErrorParsed.status === 429 || viewErrorParsed.status === 503) {
+      startViewCooldown(viewErrorParsed.retryAfterSeconds);
+    }
+  }, [viewErrorParsed?.status, viewErrorParsed?.retryAfterSeconds, startViewCooldown]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!copied) return;
@@ -64,6 +84,9 @@ export function PublicBookingDetailPage() {
     } catch (error) {
       setConfirmOpen(false);
       const parsed = parseApiError(error);
+      if (parsed.status === 429 || parsed.status === 503) {
+        startActionCooldown(parsed.retryAfterSeconds);
+      }
       setCancelError({
         message: parsed.message,
         venuePhone: parsed.venuePhone,
@@ -88,7 +111,7 @@ export function PublicBookingDetailPage() {
   }
 
   if (bookingQuery.isError) {
-    const parsed = parseApiError(bookingQuery.error);
+    const parsed = viewErrorParsed ?? parseApiError(bookingQuery.error);
     if (parsed.status === 404) {
       return (
         <div className="turf-grid-bg flex min-h-screen items-center justify-center bg-slate-50 px-4 py-12">
@@ -124,6 +147,8 @@ export function PublicBookingDetailPage() {
             title="Không thể tải thông tin lượt đặt"
             message={parsed.message}
             onRetry={() => bookingQuery.refetch()}
+            retryDisabled={isViewCoolingDown}
+            retryLabel={isViewCoolingDown ? `Thử lại sau ${viewCooldownSec}s` : 'Thử lại'}
           />
         </div>
       </div>
@@ -351,17 +376,20 @@ export function PublicBookingDetailPage() {
             </div>
             <button
               type="button"
+              disabled={isActionCoolingDown}
               onClick={() => {
                 setCancelError(null);
                 setConfirmOpen(true);
               }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-red-50 px-4 text-sm font-bold text-red-700 transition hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:outline-none"
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-red-300 bg-red-50 px-4 text-sm font-bold text-red-700 transition hover:bg-red-100 focus-visible:ring-2 focus-visible:ring-red-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
             >
               <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <circle cx="12" cy="12" r="9" />
                 <path strokeLinecap="round" d="M15 9l-6 6M9 9l6 6" />
               </svg>
-              <span>Hủy lượt đặt</span>
+              <span>
+                {isActionCoolingDown ? `Hủy lượt đặt (${actionCooldownSec}s)` : 'Hủy lượt đặt'}
+              </span>
             </button>
           </section>
         ) : (
