@@ -169,7 +169,25 @@ Câu của khách ─► IntentParser (Claude API) ─► JSON { date, startFrom
 - **Bảo mật**: BCrypt, JWT hết hạn sau 24 giờ, CORS chỉ cho origin của frontend, SĐT khách không trả ra API công khai.
   - **Lấy người dùng hiện tại**: dùng chung một tiện ích `CurrentUser.requireId()` đọc từ `SecurityContextHolder` (claim `sub` của JWT).
   - **Kiểm tra quyền sở hữu cụm sân (chống IDOR)**: dùng chung một thành phần `VenueAccessService.requireOwnedVenue(venueId, currentUserId)` (không tồn tại → `404`, không thuộc sở hữu → `403`). Mọi endpoint `/api/owner/venues/{id}/...` hiện tại (xem/sửa cụm sân, lịch ngày) và sau này (sân, giờ mở cửa, bảng giá, closures, booking thủ công/cố định) bắt buộc đi qua thành phần này.
-- **Rate limit**: bộ đếm trong bộ nhớ theo IP (đủ cho 1 instance).
+- **Rate limit & chống lạm dụng (T22)**:
+  - Bộ đếm `common.ratelimit.RateLimiter` (thuần Java, nhận `Clock`, dùng thuật toán **fixed-point integer Token Bucket** trên `ConcurrentHashMap`: O(1) bộ nhớ mỗi khóa, hồi mượt không sai số số thực, không khóa toàn cục, dọn khóa hết hạn lười biếng và có trần `app.rate-limit.max-keys = 10000` loại khóa sắp hết hạn trước mà không ném lỗi).
+  - Bảng giới hạn cấu hình qua `app.rate-limit.*`:
+
+| Endpoint / Nghiệp vụ | Giới hạn mặc định | Phạm vi khóa | Ghi chú |
+|---|---|---|---|
+| `POST /api/auth/login` | `5` lần / `15` phút và `20` lần / `15` phút | `(IP, email)` và `IP` | Kiểm tra **trước** mật khẩu; chỉ đếm lần sai; thành công xóa cặp `(IP, email)`, giữ bộ đếm `IP` |
+| `POST /api/auth/register` | `5` lần / giờ (`30` ở profile `dev`) | `IP` | `@RateLimited(REGISTER)` qua `RateLimitInterceptor` |
+| `POST /api/public/venues/{slug}/bookings` | `20` lần / giờ | `IP` | Tách biệt hoàn toàn với `maxPendingPerPhone` (không gửi `Retry-After`) |
+| `GET /api/public/venues/{slug}/availability` | `120` lần / phút | `IP` | Frontend dừng tự làm mới khi gặp `429` đến hết `Retry-After` |
+| `GET /api/public/bookings/{token}` & `POST .../cancel` | `30` lần / phút | `IP` | Gộp chung một bộ đếm `BOOKING_TOKEN` |
+| AI gợi ý giờ (dự phòng T17) | `30` lần / ngày | `IP` | Khóa cấu hình `app.rate-limit.ai-per-ip-per-day` |
+
+  - **Xác định IP khách (`ClientIpResolver`)**: lấy `request.getRemoteAddr()`. Chỉ khi `remoteAddr` nằm trong `app.rate-limit.trusted-proxies` (`127.0.0.1`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) mới đọc `X-Real-IP` (kiểm tra đúng literal IPv4/IPv6, không tra DNS); không bao giờ tin `X-Forwarded-For`. Trong `frontend/nginx.conf`, khối `location /api/` **ghi đè** `X-Real-IP $remote_addr` và `X-Forwarded-For $remote_addr` (không dùng `$proxy_add_x_forwarded_for`) để chặn khách giả mạo header ở lớp biên. Không ghi log email, SĐT, `cancelToken`; log bị chặn chỉ ghi tên giới hạn + IP đã che (`maskIp`).
+  - **Hạn chờ khóa hàng (`app.booking.lock-timeout`, mặc định `3s`)**: ở đầu mọi transaction có khóa hàng (`createPublicBooking`, `createManualBooking`, `updateBookingStatus`, `cancelPublicBooking`, `markBookingSeen`), thực thi `SELECT set_config('lock_timeout', :timeout, true)` (tương đương `SET LOCAL lock_timeout`, bind tham số an toàn). Nếu quá hạn (`SQLState 55P03`), `GlobalExceptionHandler` trả `503 Service Unavailable` (*"Hệ thống đang bận, vui lòng thử lại"* + `Retry-After: 2`), vẫn giữ nguyên `409` cho deadlock/constraint `no_overlapping_bookings` và không che lỗi khác thành `503`.
+  - **Giới hạn đã biết**:
+    1. Bộ đếm nằm trong bộ nhớ JVM nên chỉ chính xác khi chạy **một** instance backend; nếu scale ngang nhiều instance sau này cần chuyển sang Redis (ví dụ Bucket4j + Redis).
+    2. Chưa khóa toàn cục theo SĐT khách trên endpoint đặt công khai vì kẻ xấu có thể cố tình spam để chặn SĐT của người khác (chỉ giới hạn số lượt `CONFIRMED` đang chờ theo `maxPendingPerPhone`).
+    3. Khi deploy sau reverse proxy / CDN khác (Cloudflare, AWS ALB, Nginx ngoài...), bắt buộc cấu hình lại `set_real_ip_from` / `real_ip_header` ở nginx và danh sách `app.rate-limit.trusted-proxies` tương ứng nếu không mọi request sẽ cùng mang IP proxy.
 - **Lỗi**: một `@RestControllerAdvice` map exception → `ProblemDetail`; bắt `DataIntegrityViolationException` và kiểm tra tên constraint.
 - **Thời gian**: inject `Clock` để test được "bây giờ" cố định.
 - **Cấu hình**: toàn bộ bí mật qua biến môi trường. Khi dev dùng file `.env` ở thư mục gốc (Docker Compose và Spring Boot đều đọc; mẫu ở `.env.example`, không commit `.env`). Khi deploy đặt biến trên nền tảng hoặc máy chủ. Chỉ MỘT file `.env` ở gốc repo: Vite đọc chung nhờ `envDir: '..'` và chỉ đưa biến `VITE_*` ra trình duyệt (không đặt bí mật dưới tiền tố này). Frontend gọi `/api` bằng đường dẫn tương đối nên không cần biến URL backend.
@@ -183,14 +201,37 @@ Câu của khách ─► IntentParser (Claude API) ─► JSON { date, startFrom
 | Đồng thời | N request cùng đặt một sân, một giờ → đúng 1 thành công | Testcontainers + `ExecutorService` |
 | Bảo mật | Chủ sân A không sửa được booking cụm sân B | MockMvc |
 
-## 9. Thứ tự dựng nền (khớp task T01–T06)
+## 9. Thứ tự dựng nền & chạy bằng Docker
 
-1. Ở thư mục gốc repo, chạy `docker compose up -d` → PostgreSQL chạy.
+### Kiến trúc container (`docker-compose.yml`)
+```text
+Trình duyệt / Điện thoại
+        │
+        ▼ (cổng 3000 -> 80, mở LAN để thử trên điện thoại)
+  [ frontend: nginx:1.27-alpine ]
+        ├── Tệp tĩnh SPA (/assets/* cache immutable, /index.html không cache)
+        ├── /bookings/* & /owner/* -> SPA fallback (@spa_private), Referrer-Policy: no-referrer, X-Robots-Tag: noindex, nofollow
+        └── /api/* -> reverse proxy tới http://backend:8080 (resolver 127.0.0.11, biến upstream)
+                 │
+                 ▼ (chỉ bind 127.0.0.1:8080 trên host)
+  [ backend: eclipse-temurin:21-jre (non-root) ]
+                 │
+                 ▼ (chỉ bind 127.0.0.1:5432 trên host)
+  [ db: postgres:16 + volume pgdata ]
+```
+- `restart: unless-stopped` cho cả ba container để tự chạy lại khi bật Docker Desktop.
+- `frontend/nginx.conf` dùng `resolver 127.0.0.11 valid=10s ipv6=off` với biến `$backend_upstream` để nginx không lỗi khi backend chưa sẵn sàng và tự phân giải lại IP sau khi `docker compose restart backend`.
+- `db` và `backend` chỉ bind `127.0.0.1` trên máy host (giảm bề mặt tấn công mạng LAN). `frontend` mở cổng `3000` để thử trực tiếp trên điện thoại cùng Wi-Fi.
+- Chạy chính: `docker compose up -d --build` ở gốc repo (cần `.env` có `JWT_SECRET`). Chạy tay khi dev nóng: `docker compose up -d db`, rồi `.\gradlew.bat bootRun` trong `backend/` và `npm run dev` trong `frontend/`.
+
+### Thứ tự dựng nền (khớp task T01–T06)
+1. Ở thư mục gốc repo, chạy `docker compose up -d db` → PostgreSQL chạy.
 2. Đặt `V1__init.sql` vào `backend/src/main/resources/db/migration/`, rồi chạy `.\gradlew.bat bootRun` trong thư mục `backend/` để Flyway tạo bảng.
 3. Làm `auth` (đăng ký, đăng nhập, JWT) trước, vì mọi API của chủ sân cần nó.
 4. Làm `common` (error handler, Clock) cùng lúc, để các module sau dùng chung.
 
 ## 10. Việc cần xem lại khi deploy
 
-- **Header `Location` sau reverse proxy (Nginx / Load Balancer):** `POST /api/owner/venues` hiện tạo header `Location` bằng `ServletUriComponentsBuilder.fromCurrentRequest()`. Khi triển khai sau reverse proxy hoặc TLS terminator, cần cấu hình `server.forward-headers-strategy: framework` (hoặc `native`) trong `application.yml` và đảm bảo proxy truyền đúng `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-Port` (và chỉ tin cậy header từ IP proxy nội bộ) để `Location` trả về đúng domain/HTTPS công khai thay vì host nội bộ (`http://localhost:8080`).
+- **Header `Location` và IP thật sau reverse proxy / CDN ngoài:** `POST /api/owner/venues` hiện tạo header `Location` bằng `ServletUriComponentsBuilder.fromCurrentRequest()`. Ngoài ra, `frontend/nginx.conf` đang ghi đè `X-Real-IP` bằng `$remote_addr` trực tiếp. Khi triển khai sau reverse proxy, load balancer hoặc CDN (Cloudflare, ALB, Nginx lớp ngoài...), cần: (1) cấu hình `server.forward-headers-strategy: framework` (hoặc `native`) và truyền `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Forwarded-Port` đúng chuẩn, và (2) cập nhật `set_real_ip_from` / `real_ip_header` ở nginx cũng như `app.rate-limit.trusted-proxies` ở backend để lấy đúng IP cuối thay vì IP của proxy/CDN (tránh khóa nhầm toàn bộ người dùng).
+- **Rate limit đa instance & tắt debug:** Bảo đảm `RATE_LIMIT_ENABLED=true` (không để `false`) trên môi trường thật; nếu tăng số replica backend phải thay bộ đếm trong bộ nhớ bằng backend dùng chung (Redis).
 - **Trả `403 Forbidden` (không phải `404 Not Found`) cho cụm sân thuộc người khác:** `VenueAccessService.requireOwnedVenue` hiện phân biệt rõ cụm sân không tồn tại (`404`) và cụm sân thuộc chủ sân khác (`403`) để thuận tiện debug và phản ánh đúng ngữ nghĩa phân quyền cho người dùng đã đăng nhập. Đánh đổi là API tiết lộ sự tồn tại của `venueId` (dạng số tự tăng). Khi lên production, nếu cần chống dò ID tài nguyên (resource enumeration), cân nhắc chuyển sang trả `404` cho mọi `venueId` không thuộc sở hữu của người gọi hoặc thay bằng định danh khó đoán (UUID / ULID).

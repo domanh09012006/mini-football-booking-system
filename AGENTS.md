@@ -33,9 +33,8 @@ Lộ trình: tài khoản và cụm sân → sân, giờ mở cửa, bảng giá
 10. Báo cáo cuối: file đã tạo/sửa, quyết định đáng chú ý, điểm nghi ngờ, việc tôi cần làm tay.
 
 ## 5. Lệnh (Windows PowerShell)
-- Database: `docker compose up -d` (ở gốc). KHÔNG chạy `docker compose down -v` khi chưa được phép (mất dữ liệu dev).
-- Backend: `Set-Location backend; .\gradlew.bat bootRun` | test: `.\gradlew.bat test` (cần Docker cho Testcontainers)
-- Frontend: `Set-Location frontend; npm run dev` | build: `npm run build`
+- Cách chính (Docker toàn bộ hệ thống): `docker compose up -d --build` (ở gốc), truy cập `http://localhost:3000`. Xem log: `docker compose logs -f backend`. Dừng tạm: `docker compose stop`. KHÔNG chạy `docker compose down -v` khi chưa được phép (mất dữ liệu dev).
+- Cách phụ (chạy tay có hot-reload): chỉ bật DB bằng `docker compose up -d db`, rồi backend `Set-Location backend; .\gradlew.bat bootRun` | test: `.\gradlew.bat test` (cần Docker cho Testcontainers); frontend `Set-Location frontend; npm run dev` | build: `npm run build`.
 - Không tạo tài khoản hay dữ liệu rác trong database dev; dọn dữ liệu thử sau khi kiểm tra.
 
 ## 6. Nghiệp vụ cốt lõi
@@ -55,6 +54,7 @@ Lộ trình: tài khoản và cụm sân → sân, giờ mở cửa, bảng giá
 - Số điện thoại: chuẩn hóa bằng `PhoneNumbers.normalize` và `@ValidVietnamPhone` (dạng `0xxxxxxxxx`); không log số điện thoại.
 - Logic cốt lõi (tính giờ trống, tính giá) là hàm thuần, không phụ thuộc Spring/DB, có unit test các trường hợp biên.
 - Test tích hợp dùng Testcontainers. Mỗi tính năng có test cho: thành công, validate, quyền sở hữu (403/404/401), và trường hợp đồng thời nếu liên quan.
+- Endpoint công khai mới phải có giới hạn tần suất (app.rate-limit.*) và test 429; endpoint /api/owner mới phải qua test phủ route.
 - Mật khẩu BCrypt; không log mật khẩu, hash hay token. JWT chỉ chứa thông tin tối thiểu.
 
 ## 8. Quy ước frontend

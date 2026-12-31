@@ -48,56 +48,60 @@ Sao chép mẫu trên Windows PowerShell (ở thư mục gốc):
 Copy-Item .env.example .env
 ```
 
-## Hướng dẫn chạy local (Windows PowerShell)
+## Chạy dự án (Windows PowerShell)
 
-### 1. Khởi động PostgreSQL (chạy ở thư mục gốc)
+### (a) Cách chính: Chạy toàn bộ bằng Docker (không cần cài JDK/Node)
 
-```powershell
-docker compose up -d
-```
+> **Lưu ý trước khi chạy:** Hãy **TẮT** backend và frontend chạy tay (đang giữ cổng `8080` và `5173`) trước khi chạy Docker để tránh đụng cổng.
 
-Kiểm tra container `db` (PostgreSQL 16, database `sanbong`, user/password mặc định `sanbong`/`sanbong`) đã healthy.
+1. Sao chép `.env.example` thành `.env` ở thư mục gốc và **đổi** `DB_PASSWORD`, `JWT_SECRET` (tối thiểu 32 ký tự):
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+2. Build và khởi động toàn bộ hệ thống (`db`, `backend`, `frontend`):
+   ```powershell
+   docker compose up -d --build
+   ```
+3. Mở trình duyệt tại **[http://localhost:3000](http://localhost:3000)**:
+   - Khách đặt sân: [http://localhost:3000/v/san-demo](http://localhost:3000/v/san-demo)
+   - Chủ sân: [http://localhost:3000/owner](http://localhost:3000/owner) (đăng nhập tại `/login`, đăng ký tại `/register`)
+   - Tài khoản demo: `demo@sanbong.vn` / `demo1234`
+   - Swagger UI (nội bộ máy): [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
 
-### 2. Chạy Backend (Spring Boot)
+**Vận hành hằng ngày:**
+- Nhờ `restart: unless-stopped`, những lần sau bạn chỉ cần **bật Docker Desktop** là cả 3 container tự động chạy lại, **không cần gõ lại lệnh** (trừ khi bạn đã chủ động chạy `docker compose stop` hoặc `docker compose down`).
+- Sau khi sửa code backend hoặc frontend, chạy lại: `docker compose up -d --build`.
+- Xem log trực tiếp: `docker compose logs -f backend` (hoặc `frontend`, `db`).
+- Tạm dừng hệ thống: `docker compose stop`.
+- **TUYỆT ĐỐI KHÔNG chạy `docker compose down -v`** nếu muốn giữ dữ liệu database (cờ `-v` sẽ xóa volume `pgdata`).
 
-```powershell
-cd backend
-.\gradlew.bat bootRun
-```
+### (b) Cách phụ: Chạy tay để phát triển có tải lại nóng (hot-reload)
 
-*(Trên Linux/macOS: `./gradlew bootRun` trong thư mục `backend/`.)*
-
-Backend chạy tại `http://localhost:8080`. Flyway tự động chạy `V1__init.sql` và `V2__seed_demo.sql`.
-
-Chạy build và toàn bộ test (yêu cầu Docker đang bật cho Testcontainers):
-```powershell
-cd backend
-.\gradlew.bat clean build
-```
-
-### 3. Chạy Frontend (React + Vite)
-
-```powershell
-cd frontend
-npm install
-npm run dev
-```
-
-Frontend chạy tại `http://localhost:5173` và tự động proxy `/api` sang `http://localhost:8080`.
-
-Build bản production cho frontend:
-```powershell
-cd frontend
-npm run build
-```
+1. Chỉ khởi động PostgreSQL ở thư mục gốc:
+   ```powershell
+   docker compose up -d db
+   ```
+2. Chạy Backend (cửa sổ PowerShell thứ nhất):
+   ```powershell
+   cd backend
+   .\gradlew.bat bootRun
+   ```
+   *(Chạy toàn bộ test tích hợp Testcontainers: `.\gradlew.bat test` trong `backend/`, cần Docker đang bật.)*
+3. Chạy Frontend (cửa sổ PowerShell thứ hai):
+   ```powershell
+   cd frontend
+   npm install
+   npm run dev
+   ```
+   Truy cập [http://localhost:5173](http://localhost:5173) (Vite tự proxy `/api` sang `http://localhost:8080`). Build production: `npm run build`.
 
 ## Tài khoản và URL demo
 
 - **Tài khoản chủ sân demo** (được seed trong `V2__seed_demo.sql`):
   - Email: `demo@sanbong.vn`
   - Mật khẩu: `demo1234`
-- **URL giao diện khách đặt sân**: [http://localhost:5173/v/san-demo](http://localhost:5173/v/san-demo)
-- **URL quản lý của chủ sân**: [http://localhost:5173/owner](http://localhost:5173/owner) (đăng nhập tại `/login`, đăng ký mới tại `/register`)
+- **URL giao diện khách đặt sân (Docker)**: [http://localhost:3000/v/san-demo](http://localhost:3000/v/san-demo) *(khi chạy Vite dev: cổng `5173`)*
+- **URL quản lý của chủ sân (Docker)**: [http://localhost:3000/owner](http://localhost:3000/owner) (đăng nhập tại `/login`, đăng ký mới tại `/register`)
 - **Swagger UI (OpenAPI)**: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
 
 ## Ví dụ gọi API xác thực (Windows PowerShell)
@@ -350,10 +354,26 @@ Các bí mật và cấu hình môi trường được đọc từ file `.env` �
 
 | Biến | Mặc định dev | Mô tả |
 |---|---|---|
-| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/sanbong` | JDBC URL kết nối PostgreSQL |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/sanbong` | JDBC URL kết nối PostgreSQL (Docker Compose tự đặt host `db`) |
+| `SPRING_PROFILES_ACTIVE` | `dev` | Profile Spring Boot (`dev` cho local, `prod` khi deploy thật) |
 | `DB_USER` | `sanbong` | Username database |
 | `DB_PASSWORD` | `sanbong` | Password database |
-| `JWT_SECRET` | giá trị dev (>= 32 ký tự) | Khóa ký JWT HMAC-SHA256 (bắt buộc đổi trên môi trường thật) |
-| `CORS_ORIGIN` | `http://localhost:5173` | Origin frontend được phép gọi API |
+| `JWT_SECRET` | bắt buộc trong `.env` (>= 32 ký tự) | Khóa ký JWT HMAC-SHA256 (Docker Compose chặn khởi động nếu thiếu) |
+| `CORS_ORIGIN` | `http://localhost:5173` | Origin frontend khi chạy tay bằng Vite (Docker Compose tự đặt `http://localhost:3000`) |
+| `RATE_LIMIT_ENABLED` | `true` | Bật/tắt giới hạn tần suất HTTP (`429`); đặt `false` khi cần debug ở local |
+| `BOOKING_LOCK_TIMEOUT` | `3s` | Hạn chờ tối đa khi khóa hàng đặt/sửa booking (`app.booking.lock-timeout`) |
 | `AI_ENABLED` | `false` | Bật/tắt module AI |
 | `ANTHROPIC_API_KEY` | rỗng | API key Claude (chỉ đọc từ env, không commit) |
+
+## Cấu hình chống lạm dụng (Rate Limit) & gỡ chặn khi debug
+
+Backend bật giới hạn tần suất mặc định (`RATE_LIMIT_ENABLED=true`, profile `dev` nới đăng ký lên `30` lần/giờ/IP, profile `test` tắt mặc định trừ `RateLimitIntegrationTest`):
+- Đăng nhập sai: `5` lần / `15` phút theo cặp `(IP, email)` và `20` lần / `15` phút theo IP (đăng nhập đúng xóa bộ đếm của cặp, giữ bộ đếm theo IP).
+- Đăng ký: `5` lần / giờ (`30` lần / giờ ở profile `dev`).
+- Tạo booking công khai (`POST /api/public/venues/{slug}/bookings`): `20` lần / giờ / IP.
+- Xem giờ trống (`GET .../availability`): `120` lần / phút / IP.
+- Xem / hủy booking qua mã (`GET .../bookings/{token}`, `POST .../cancel`): `30` lần / phút / IP (dùng chung một bộ đếm).
+
+**Cách tắt tạm thời hoặc gỡ chặn khi cần debug ở máy local:**
+- Thêm `RATE_LIMIT_ENABLED=false` (hoặc `app.rate-limit.enabled=false` khi chạy tay bằng `bootRun`) vào file `.env` ở gốc repo, rồi khởi động lại backend (`docker compose up -d` hoặc chạy lại `bootRun`).
+- Nếu lỡ tự khóa tài khoản/IP khi thử tay: chờ hết thời gian trong header `Retry-After`, dùng địa chỉ email khác (nếu chưa chạm ngưỡng `20` theo IP), hoặc khởi động lại container `backend` (vì bộ đếm nằm trong bộ nhớ). Nhớ đặt lại `RATE_LIMIT_ENABLED=true` sau khi kiểm tra xong.
